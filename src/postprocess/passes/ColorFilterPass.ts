@@ -309,12 +309,7 @@ export class WebGPUColorFilterImplementation
 		}
 		await shared.ensureCommonResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/postprocess/colorFilter.wgsl?raw"),
-				"webgpu.postprocess.colorFilter",
-				"./webgpu/postprocess/colorFilter.wgsl",
-				"postprocess",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/colorFilter.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUColorFilterShader",
 				code: shader.source.code,

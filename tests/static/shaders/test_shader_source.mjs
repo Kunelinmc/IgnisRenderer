@@ -5,17 +5,16 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
+import { spyOn } from "bun:test";
 
 import {
 	webgpuDirectiveConstantsShader,
 	webgpuDirectiveSrgbShader,
 	webgpuPostprocessSsrShader,
 	webgpuSceneShader,
-	webgpuUtilityMipmapBlitShader,
 } from "../../../src/shaders/webgpu/sources.ts";
 import {
 	backendPreload,
-	webglDirectiveAnimationShader,
 	webglSceneDepthShader,
 	webglSceneShader,
 	webglShadowDepthShader,
@@ -35,10 +34,7 @@ import {
 	ShaderBackendCompileStage,
 	ShaderRuntime,
 } from "../../../src/shaders/runtime/index.ts";
-import {
-	createInlineCompositeShaderSource,
-	mapShaderGeneratedLocation,
-} from "../../../src/shaders/runtime/sourceMap.ts";
+import { mapShaderGeneratedLocation } from "../../../src/shaders/runtime/sourceMap.ts";
 import {
 	WEBGL_TEST_PROFILE,
 	WEBGPU_TEST_PROFILE,
@@ -115,8 +111,10 @@ async function testLoadsRawAndCompositeParts() {
 
 	const scene = (await ShaderSource.load(webgpuSceneShader)).source;
 	const srgb = (await ShaderSource.load(webgpuDirectiveSrgbShader)).source;
-	const shadow = readShaderFile("./webgpu/shadow/depth.wgsl");
-	const planar = readShaderFile("./webgpu/utility/planarReflectionComposite.wgsl");
+	const shadow = (await ShaderSource.loadFile("./webgpu/shadow/depth.wgsl")).source.code;
+	const planar = (await ShaderSource.loadFile(
+		"./webgpu/utility/planarReflectionComposite.wgsl",
+	)).source.code;
 	const vertex = (await ShaderSource.load(webglSceneShader)).stages.vertex;
 	assert.ok(scene.code.includes("struct DirectionalLightData"));
 	assert.ok(shadow.includes("fn vsMain"));
@@ -154,7 +152,7 @@ async function testRawFileAndCompositionCannotShareAnArtifact() {
 	const file = shaderFile(composition.key, path, importer, "postprocess");
 	ShaderSource.clearCache();
 	try {
-		const raw = await ShaderSource.loadFile(importer, file.key, path, file.sourceKind);
+		const raw = await ShaderSource.load(file);
 		assert.equal(raw.identity, composition.key);
 		assert.equal(ShaderSource.has(composition), false);
 		assert.throws(() => ShaderSource.get(composition), /conflict/i);
@@ -164,6 +162,9 @@ async function testRawFileAndCompositionCannotShareAnArtifact() {
 		const assembled = await ShaderSource.load(composition);
 		assert.equal(assembled.identity, raw.identity);
 		assert.match(assembled.source.code, /struct DirectionalLightData/);
+		const standalone = await ShaderSource.loadFile(path);
+		assert.equal(standalone.identity, path);
+		assert.doesNotMatch(standalone.source.code, /struct DirectionalLightData/);
 		assert.equal(ShaderSource.has(file), false);
 		await assert.rejects(ShaderSource.load(file), /conflict/i);
 	} finally {
@@ -172,30 +173,30 @@ async function testRawFileAndCompositionCannotShareAnArtifact() {
 }
 
 async function testFileIdentityConflictsDuringAndAfterLoad() {
-	const syncFile = webgpuUtilityMipmapBlitShader;
+	const originalFile = webgpuDirectiveSrgbShader;
 	const path = "./fixture/first.wgsl";
 	const read = Promise.withResolvers();
 	let reads = 0;
 	ShaderSource.configure({ loader: () => { reads++; return read.promise; } });
 	try {
-		const first = ShaderSource.loadFile(() => import(path), syncFile.key, path);
-		const equivalent = ShaderSource.loadFile(() => import(path), syncFile.key, path);
-		const conflict = ShaderSource.load(syncFile);
+		const first = ShaderSource.load(shaderFile(originalFile.key, path, () => import(path)));
+		const equivalent = ShaderSource.load(shaderFile(originalFile.key, path, () => import(path)));
+		const conflict = ShaderSource.load(originalFile);
 		read.resolve("// first");
 		await assert.rejects(conflict, /conflict/i);
 		assert.equal((await first).source.code, "// first");
 		assert.equal((await equivalent).source.code, "// first");
 		assert.equal(reads, 1);
-		assert.equal(ShaderSource.has(syncFile), false);
-		assert.throws(() => ShaderSource.getSync(syncFile), /conflict/i);
+		assert.equal(ShaderSource.has(originalFile), false);
+		assert.throws(() => ShaderSource.get(originalFile), /conflict/i);
 		for (const file of [
-			shaderFile(syncFile.key, path, () => import(path), "shadow"),
-			shaderFile(syncFile.key, path, () => import(path), "unknown", "other"),
+			shaderFile(originalFile.key, path, () => import(path), "shadow"),
+			shaderFile(originalFile.key, path, () => import(path), "unknown", "other"),
 		]) {
 			await assert.rejects(ShaderSource.load(file), /conflict/i);
 		}
 	} finally {
-		ShaderSource.resetConfiguration();
+		ShaderSource.configure({});
 	}
 }
 
@@ -223,27 +224,7 @@ async function testCompositionsRespectManifestAndNestedSourceOwnership() {
 		await assert.rejects(ShaderSource.load(first), /conflict/i);
 		assert.equal(ShaderSource.has(first), false);
 	} finally {
-		ShaderSource.resetConfiguration();
-	}
-}
-
-async function testSyncLoaderCannotReplaceAnotherDefinitionStartedDuringItsRead() {
-	const sync = webgpuUtilityMipmapBlitShader;
-	const other = shaderFile(sync.key, sync.path, async () => ({ default: "// async" }), "shadow");
-	let pending;
-	ShaderSource.configure({
-		loader: async () => "// async",
-		syncLoader: () => {
-			pending = ShaderSource.load(other);
-			return "// sync";
-		},
-	});
-	try {
-		assert.throws(() => ShaderSource.getSync(sync), /conflict/i);
-		assert.equal((await pending).source.code, "// async");
-		assert.equal(ShaderSource.has(sync), false);
-	} finally {
-		ShaderSource.resetConfiguration();
+		ShaderSource.configure({});
 	}
 }
 
@@ -271,7 +252,7 @@ async function testStandaloneCompositionValidationBeforeReadingAssets() {
 		}
 		assert.equal(reads, 0);
 	} finally {
-		ShaderSource.resetConfiguration();
+		ShaderSource.configure({});
 	}
 }
 
@@ -347,7 +328,7 @@ async function testClearingAndReconfiguringIsolatesPendingLoads() {
 		assert.equal(ShaderSource.get(definition).source.code, currentSource);
 		assert.equal(ShaderSource.getCacheStats().inFlight, 0);
 	} finally {
-		ShaderSource.resetConfiguration();
+		ShaderSource.configure({});
 	}
 }
 
@@ -365,21 +346,40 @@ async function testRejectedSourceCanBeRetried() {
 		await assert.rejects(ShaderSource.load(definition), /Test shader unavailable/);
 		assert.equal((await ShaderSource.load(definition)).source.code, "// retry succeeded");
 	} finally {
-		ShaderSource.resetConfiguration();
+		ShaderSource.configure({});
 	}
 }
 
-async function testGetRequiresPrepare() {
+async function testPreloadingLeavesCloningToReaders() {
 	ShaderSource.clearCache();
 
 	assert.throws(
 		() => ShaderSource.get(webgpuDirectiveSrgbShader),
 		/Shader source "webgpu\.directive\.srgb" is not prepared/
 	);
-	await ShaderSource.prepare(webgpuDirectiveSrgbShader);
-	const prepared = ShaderSource.get(webgpuDirectiveSrgbShader);
+	const manifest = await import("../../../src/shaders/ShaderManifest.ts");
+	const clone = spyOn(manifest, "cloneShaderSourceArtifact");
+	try {
+		assert.equal(await ShaderSource.prepare(webgpuDirectiveSrgbShader), undefined);
+		await ShaderSource.prepare(webgpuDirectiveSrgbShader);
+		assert.equal(await ShaderSource.prepareMany([
+			{ source: webgpuDirectiveSrgbShader },
+			{ source: webgpuDirectiveConstantsShader },
+		]), undefined);
+		assert.equal(clone.mock.calls.length, 0);
+		assert.ok(ShaderSource.has(webgpuDirectiveConstantsShader));
 
-	assert.ok(prepared.source.code.includes("fn srgbToLinear"));
+		const prepared = ShaderSource.get(webgpuDirectiveSrgbShader);
+		assert.ok(prepared.source.code.includes("fn srgbToLinear"));
+		prepared.source.sourceMap.segments[0].sourcePath = "mutated";
+		const loaded = await ShaderSource.load(webgpuDirectiveSrgbShader);
+		assert.equal(
+			loaded.source.sourceMap.segments[0].sourcePath, webgpuDirectiveSrgbShader.path,
+		);
+		assert.equal(clone.mock.calls.length, 2);
+	} finally {
+		clone.mockRestore();
+	}
 }
 
 async function testWebGLSceneVariants() {
@@ -808,7 +808,7 @@ async function testWebGPUCompositeIncludesSharedParts() {
 	}
 }
 
-function testWebGPUFogCompilesWithoutSharedIncludes() {
+async function testWebGPUFogCompilesWithoutSharedIncludes() {
 	const profile = composeShaderDirectiveProfile(
 		{ id: "fog-test-base", backend: "webgpu", revision: 1, includeModules: [] },
 		{ id: "fog-test-overlay", backend: "webgpu", includeModules: [] },
@@ -819,7 +819,7 @@ function testWebGPUFogCompilesWithoutSharedIncludes() {
 		mode: "strict",
 	});
 	const compiled = stage.compile({
-		...readMappedShaderFile("./webgpu/postprocess/fog.wgsl"),
+		...(await ShaderSource.loadFile("./webgpu/postprocess/fog.wgsl")).source,
 		language: "wgsl",
 		stage: "compute",
 		entryPoint: "csMain",
@@ -832,7 +832,7 @@ function testWebGPUFogCompilesWithoutSharedIncludes() {
 	}
 }
 
-function testWebGLFogCompilesWithoutSharedIncludes() {
+async function testWebGLFogCompilesWithoutSharedIncludes() {
 	const profile = composeShaderDirectiveProfile(
 		{ id: "fog-test-base", backend: "webgl", revision: 1, includeModules: [] },
 		{ id: "fog-test-overlay", backend: "webgl", includeModules: [] },
@@ -843,7 +843,7 @@ function testWebGLFogCompilesWithoutSharedIncludes() {
 		mode: "strict",
 	});
 	const compiled = stage.compile({
-		...readMappedShaderFile("./webgl/postprocess/fogFragment.glsl"),
+		...(await ShaderSource.loadFile("./webgl/postprocess/fogFragment.glsl")).source,
 		language: "glsl",
 		stage: "fragment",
 		entryPoint: "main",
@@ -864,9 +864,11 @@ async function testWebGPUAnimationConsumers() {
 		mode: "strict",
 	});
 	const scene = (await ShaderSource.load(webgpuSceneShader)).source;
-	const shadow = readMappedShaderFile("./webgpu/shadow/depth.wgsl");
-	const depth = readMappedShaderFile("./webgpu/scene/depthPrepass.wgsl");
-	const planar = readMappedShaderFile("./webgpu/utility/planarReflectionComposite.wgsl");
+	const shadow = (await ShaderSource.loadFile("./webgpu/shadow/depth.wgsl")).source;
+	const depth = (await ShaderSource.loadFile("./webgpu/scene/depthPrepass.wgsl")).source;
+	const planar = (await ShaderSource.loadFile(
+		"./webgpu/utility/planarReflectionComposite.wgsl",
+	)).source;
 	// Reuse one compile stage to catch position-only defines leaking between jobs.
 	for (const [source, sourceKind] of [
 		[shadow, "shadow"],
@@ -946,7 +948,7 @@ async function testWebGPUAnimationConsumers() {
 	}
 }
 
-function testGpuColorConsumersUseNativeDecoding() {
+async function testGpuColorConsumersUseNativeDecoding() {
 	const webgpuCompileStage = new ShaderBackendCompileStage({
 		runtime: new ShaderRuntime({ mode: "strict" }),
 		profile: WEBGPU_TEST_PROFILE,
@@ -958,15 +960,15 @@ function testGpuColorConsumersUseNativeDecoding() {
 		mode: "strict",
 	});
 	const compiledWebgpuIbl = webgpuCompileStage.compile({
-		code: readShaderFile("./webgpu/environment/iblPrefilter.wgsl"),
+		...(await ShaderSource.loadFile("./webgpu/environment/iblPrefilter.wgsl")).source,
 		language: "wgsl",
 		stage: "compute",
 		entryPoint: "csMain",
 		label: "WebGPUIblPrefilter",
-		sourceKind: "builtin-environment",
+		sourceKind: "unknown",
 	});
 	const compiledWebglIbl = webglCompileStage.compile({
-		code: readShaderFile("./webgl/environment/iblPrefilterFragment.glsl"),
+		...(await ShaderSource.loadFile("./webgl/environment/iblPrefilterFragment.glsl")).source,
 		language: "glsl",
 		stage: "fragment",
 		entryPoint: "main",
@@ -987,28 +989,28 @@ function testGpuColorConsumersUseNativeDecoding() {
 async function testWebGPUSharedNumericalConstants() {
 	ShaderSource.clearCache();
 	const constants = await ShaderSource.load(webgpuDirectiveConstantsShader);
-	const particleSimulation = readShaderFile("./webgpu/particles/simulation.wgsl");
-	const ssao = readShaderFile("./webgpu/postprocess/ssao.wgsl");
+	const particleSimulation = await ShaderSource.loadFile("./webgpu/particles/simulation.wgsl");
+	const ssao = await ShaderSource.loadFile("./webgpu/postprocess/ssao.wgsl");
 	const compileStage = new ShaderBackendCompileStage({
 		runtime: new ShaderRuntime({ mode: "strict" }),
 		profile: WEBGPU_TEST_PROFILE,
 		mode: "strict",
 	});
 	const compiledParticleSimulation = compileStage.compile({
-		code: particleSimulation,
+		...particleSimulation.source,
 		language: "wgsl",
 		stage: "compute",
 		entryPoint: "simulateMain",
 		label: "WebGPUParticleSimulation",
-		sourceKind: "unknown",
+		sourceKind: particleSimulation.sourceKind,
 	});
 	const compiledSsao = compileStage.compile({
-		code: ssao,
+		...ssao.source,
 		language: "wgsl",
 		stage: "compute",
 		entryPoint: "csRaw",
 		label: "WebGPUSsao",
-		sourceKind: "postprocess",
+		sourceKind: ssao.sourceKind,
 	});
 
 	assert.ok(constants.source.code.includes("const PI_SQUARED: f32 = 9.86960440109;"));
@@ -1016,10 +1018,10 @@ async function testWebGPUSharedNumericalConstants() {
 	assert.ok(
 		constants.source.code.includes("const STEFAN_BOLTZMANN_CONSTANT: f32 = 5.670374419e-8;")
 	);
-	assert.ok(particleSimulation.includes("#import <ignis/webgpu/constants>"));
-	assert.ok(particleSimulation.includes("nextRandom(seed) * TWO_PI"));
-	assert.ok(!particleSimulation.includes("6.28318530718"));
-	assert.ok(!ssao.includes("const GOLDEN_RATIO_CONJUGATE"));
+	assert.ok(particleSimulation.source.code.includes("#import <ignis/webgpu/constants>"));
+	assert.ok(particleSimulation.source.code.includes("nextRandom(seed) * TWO_PI"));
+	assert.ok(!particleSimulation.source.code.includes("6.28318530718"));
+	assert.ok(!ssao.source.code.includes("const GOLDEN_RATIO_CONJUGATE"));
 	assert.equal(compiledParticleSimulation.hasErrors, false);
 	assert.equal(compiledSsao.hasErrors, false);
 }
@@ -1034,25 +1036,13 @@ function testCompositeResultsAreCloned() {
 	});
 }
 
-function testSyncLoadPopulatesPreparedCache() {
-	ShaderSource.clearCache();
-
-	assert.equal(ShaderSource.has(webgpuUtilityMipmapBlitShader), false);
-	const source = ShaderSource.getSync(webgpuUtilityMipmapBlitShader);
-
-	assert.ok(source.source.code.includes("fn vsMain"));
-	assert.equal(ShaderSource.has(webgpuUtilityMipmapBlitShader), true);
-	assert.equal(ShaderSource.get(webgpuUtilityMipmapBlitShader).source.code, source.source.code);
-}
-
-async function testBrowserSyncSourcesWithoutPreparation() {
+async function testBrowserAnimationSourcePreparation() {
 	const esbuild = createRequire(import.meta.resolve("vite"))("esbuild");
 	const bundle = await esbuild.build({
 		stdin: {
 			contents: [
 				'export { ShaderSource } from "./src/shaders/ShaderSource";',
 				'export { webglDirectiveAnimationShader } from "./src/shaders/webgl/sources";',
-				'export { webgpuUtilityMipmapBlitShader } from "./src/shaders/webgpu/sources";',
 			].join("\n"),
 			resolveDir: REPO_ROOT,
 		},
@@ -1066,22 +1056,12 @@ async function testBrowserSyncSourcesWithoutPreparation() {
 	});
 	const context = {};
 	runInNewContext(bundle.outputFiles[0].text, context);
-	const {
-		ShaderSource: sources,
-		webglDirectiveAnimationShader: animation,
-		webgpuUtilityMipmapBlitShader: mipmap,
-	} = context.shaderFixture;
-	for (const [scope, definition] of [["webgl", animation], ["webgpu", mipmap]]) {
-		assert.equal(sources.has(definition), false);
-		const result = sources.getSync(definition);
-		assert.equal(result.source.code, readShaderFile(definition.path));
-		assert.equal(result.source.sourceMap.segments[0].sourcePath, definition.path);
-		assert.equal(sources.get(definition).source.code, result.source.code);
-		sources.clearCache(scope);
-		assert.equal(sources.getSync(definition).source.code, result.source.code);
-		sources.clearCache(scope);
-		assert.equal((await sources.load(definition)).source.code, result.source.code);
-	}
+	const { ShaderSource: sources, webglDirectiveAnimationShader: animation } = context.shaderFixture;
+	assert.throws(() => sources.get(animation), /not prepared/);
+	await sources.prepare(animation);
+	const result = sources.get(animation);
+	assert.equal(result.source.code, readShaderFile(animation.path));
+	assert.equal(result.source.sourceMap.segments[0].sourcePath, animation.path);
 }
 
 async function testCustomAsyncLoaderOverridesBuiltInSource() {
@@ -1097,7 +1077,7 @@ async function testCustomAsyncLoaderOverridesBuiltInSource() {
 		const source = (await ShaderSource.load(webgpuDirectiveSrgbShader)).source;
 		assert.equal(source.code, "struct DirectionalLightData { value: f32, };");
 	} finally {
-		ShaderSource.resetConfiguration();
+		ShaderSource.configure({});
 	}
 }
 
@@ -1112,40 +1092,7 @@ async function testCustomLoaderFailureFallsBackToBuiltIns() {
 		const source = (await ShaderSource.load(webgpuDirectiveSrgbShader)).source;
 		assert.ok(source.code.includes("fn srgbToLinear"));
 	} finally {
-		ShaderSource.resetConfiguration();
-	}
-}
-
-function testCustomSyncLoaderOverridesBuiltInSource() {
-	ShaderSource.configure({
-		syncLoader: (descriptor) =>
-			descriptor.path === "./webgpu/utility/mipmapBlit.wgsl" ?
-				"@compute @workgroup_size(1) fn csMain() {}"
-			:	undefined,
-		preferCustomLoader: true,
-	});
-
-	try {
-		const source = ShaderSource.getSync(webgpuUtilityMipmapBlitShader);
-		assert.equal(source.source.code, "@compute @workgroup_size(1) fn csMain() {}");
-	} finally {
-		ShaderSource.resetConfiguration();
-	}
-}
-
-function testMissingCustomSyncLoaderReportsClearError() {
-	ShaderSource.configure({
-		loader: async () => "unused",
-		preferCustomLoader: true,
-	});
-
-	try {
-		assert.throws(
-			() => ShaderSource.getSync(webgpuUtilityMipmapBlitShader),
-			/requires a syncLoader/
-		);
-	} finally {
-		ShaderSource.resetConfiguration();
+		ShaderSource.configure({});
 	}
 }
 
@@ -1300,26 +1247,39 @@ function readShaderFile(shaderPath) {
 	return readFileSync(path.join(SHADER_ROOT, shaderPath), "utf8").replace(/\r\n/g, "\n");
 }
 
-function readMappedShaderFile(shaderPath) {
-	return createInlineCompositeShaderSource(readShaderFile(shaderPath), shaderPath);
-}
+async function testStandaloneFileLoading() {
+	const path = "./webgpu/postprocess/toneMapping.wgsl";
+	const source = await ShaderSource.loadFile(path);
+	assert.equal(source.key, path);
+	assert.equal(source.identity, path);
+	assert.equal(source.source.code.replaceAll("\r\n", "\n"), readShaderFile(path));
+	assert.equal(source.source.sourceMap.segments[0].sourcePath, path);
+	assert.equal(source.sourceKind, "postprocess");
 
-async function testRawFileImporterUsesOriginalPath() {
-	const originalIsNodeRuntime = Platform.isNodeRuntime;
-	Platform.isNodeRuntime = () => false;
-	ShaderSource.clearCache();
+	const custom = "./webgl/postprocess/unregistered.glsl";
+	let reads = 0;
+	ShaderSource.configure({ preferCustomLoader: true, loader: async (descriptor) => {
+		assert.deepEqual(descriptor, { scope: "webgl", path: custom, key: custom });
+		if (++reads === 1) throw new Error("temporary failure");
+		return "custom GLSL";
+	} });
 	try {
-		const path = "./webgpu/postprocess/toneMapping.wgsl";
-		const source = await ShaderSource.loadFile(
-			() => import("../../../src/shaders/webgpu/postprocess/toneMapping.wgsl?raw"),
-			"webgpu.postprocess.toneMapping", path, "postprocess",
-		);
-		assert.equal(source.source.code, readShaderFile(path));
-		assert.equal(source.source.sourceMap.segments[0].sourcePath, path);
-		assert.equal(source.sourceKind, "postprocess");
+		for (const invalid of ["../shader.wgsl", "./webgpu/../outside.wgsl",
+			"./webgl/example.wgsl", "./webgpu/%2e%2e/x.wgsl", path + "?raw"]) {
+			await assert.rejects(ShaderSource.loadFile(invalid), /invalid shader file path/i);
+		}
+		await assert.rejects(ShaderSource.loadFile(custom), /temporary failure/);
+		const [first, second] = await Promise.all([
+			ShaderSource.loadFile(custom), ShaderSource.loadFile(custom),
+		]);
+		assert.equal(first.language, "glsl");
+		first.source.sourceMap.segments[0].sourcePath = "mutated";
+		assert.equal(second.source.sourceMap.segments[0].sourcePath, custom);
+		ShaderSource.clearCache("webgpu");
+		await ShaderSource.loadFile(custom);
+		assert.equal(reads, 2);
 	} finally {
-		Platform.isNodeRuntime = originalIsNodeRuntime;
-		ShaderSource.clearCache();
+		ShaderSource.configure({});
 	}
 }
 
@@ -1368,37 +1328,33 @@ async function run() {
 	await testConcurrentLoadsShareResultCache();
 	await testRawFileAndCompositionCannotShareAnArtifact();
 	await testFileIdentityConflictsDuringAndAfterLoad();
-	await testSyncLoaderCannotReplaceAnotherDefinitionStartedDuringItsRead();
 	await testCompositionsRespectManifestAndNestedSourceOwnership();
 	await testCompositionEntriesShareNestedModulesWithoutPreparingThem();
 	await testStandaloneCompositionValidationBeforeReadingAssets();
 	await testClearingAndReconfiguringIsolatesPendingLoads();
 	await testRejectedSourceCanBeRetried();
-	await testGetRequiresPrepare();
+	await testPreloadingLeavesCloningToReaders();
 	await testWebGLSceneVariants();
 	await testWebGLScenePrunedVariant();
 	await testWebGLPhongSceneVariantIncludesMaterialBlock();
 	await testWebGLPBRSceneVariantCompilesExactUniformBlocks();
 	await testWebGPUCompositeIncludesSharedParts();
-	testWebGPUFogCompilesWithoutSharedIncludes();
-	testWebGLFogCompilesWithoutSharedIncludes();
+	await testWebGPUFogCompilesWithoutSharedIncludes();
+	await testWebGLFogCompilesWithoutSharedIncludes();
 	await testWebGPUAnimationConsumers();
-	testGpuColorConsumersUseNativeDecoding();
+	await testGpuColorConsumersUseNativeDecoding();
 	await testWebGPUSharedNumericalConstants();
 	await testCompositeResultsAreCloned();
-	testSyncLoadPopulatesPreparedCache();
-	await testBrowserSyncSourcesWithoutPreparation();
+	await testBrowserAnimationSourcePreparation();
 	await testCustomAsyncLoaderOverridesBuiltInSource();
 	await testCustomLoaderFailureFallsBackToBuiltIns();
-	testCustomSyncLoaderOverridesBuiltInSource();
-	testMissingCustomSyncLoaderReportsClearError();
 	testClearCacheDoesNotTouchShaderRuntime();
 	await testWebGLDepthAndShadowArtifacts();
 	testShaderManifestValidation();
 	testShaderManifestIdentityUsesNormalizedCanonicalParameters();
 	testPostProcessShaderConstantsMatchCPUContract();
 	testShadowSamplingRotationIsSpatiallyStable();
-	await testRawFileImporterUsesOriginalPath();
+	await testStandaloneFileLoading();
 	console.log("ShaderSource tests passed");
 }
 

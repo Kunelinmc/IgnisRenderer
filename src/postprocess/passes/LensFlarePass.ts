@@ -230,12 +230,7 @@ export class WebGPULensFlareImplementation implements
 		}
 		await shared.ensureCommonResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/postprocess/lensFlare.wgsl?raw"),
-				"webgpu.postprocess.lensFlare",
-				"./webgpu/postprocess/lensFlare.wgsl",
-				"postprocess",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/lensFlare.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPULensFlareShader", code: shader.source.code,
 				sourceMap: shader.source.sourceMap, language: "wgsl",

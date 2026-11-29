@@ -33,19 +33,16 @@ export interface WebGLSceneLightLimits {
 
 export type RawShaderImporter = () => Promise<{ readonly default: string }>;
 type BackendScope = ShaderSourceFileDescriptor["scope"];
-type ShaderKey = `${BackendScope}.${string}`;
+type ShaderFilePath = `./webgpu/${string}.wgsl` | `./webgl/${string}.glsl`;
+type ShaderKey = `${BackendScope}.${string}` | ShaderFilePath;
 
 /** @internal Original shader file used by backend loaders and program slots. */
 export interface ShaderFile<K extends ShaderKey = ShaderKey> {
 	readonly key: K;
 	readonly path: string;
 	readonly sourceKind: ShaderModuleSourceArtifact["sourceKind"];
-	readonly load: RawShaderImporter;
+	readonly load: RawShaderImporter | undefined;
 	readonly assetId: string;
-}
-
-interface SyncShaderFile<K extends ShaderKey = ShaderKey> extends ShaderFile<K> {
-	readonly sync: (path: string) => string;
 }
 
 type GpuShaderManifest = ShaderCompositionManifest & { readonly backend: BackendScope };
@@ -67,13 +64,6 @@ export function shaderFile<const K extends ShaderKey>(
 	sourceKind: ShaderFile["sourceKind"] = "unknown", assetId = key.slice(key.indexOf(".") + 1),
 ): ShaderFile<K> {
 	return { key, path, sourceKind, load, assetId };
-}
-
-/** @internal References a shader whose runtime reader is available on first use. */
-export function syncShaderFile<const K extends ShaderKey>(
-	key: K, path: string, sync: SyncShaderFile["sync"],
-): SyncShaderFile<K> {
-	return { ...shaderFile(key, path, async () => ({ default: sync(path) })), sync };
 }
 
 /** @internal Binds an authored composition to the original files it can load. */
@@ -103,7 +93,24 @@ export interface ShaderSourceRequest<D extends ShaderDefinition = ShaderDefiniti
 }
 
 function backendOf(key: ShaderKey): BackendScope {
-	return key.startsWith("webgl.") ? "webgl" : "webgpu";
+	return key.startsWith("webgl.") || key.startsWith("./webgl/") ? "webgl" : "webgpu";
+}
+
+function isShaderFilePath(path: string): path is ShaderFilePath {
+	return /^\.\/(?:webgpu\/.+\.wgsl|webgl\/.+\.glsl)$/.test(path) &&
+		!/[\\%?#:\x00-\x1f]/.test(path) &&
+		path.slice(2).split("/").every((part) => part && !/[. ]$/.test(part));
+}
+
+function fileSourceKind(path: ShaderFilePath): ShaderFile["sourceKind"] {
+	switch (path.split("/")[2]) {
+		case "postprocess": return "postprocess";
+		case "environment": return "builtin-environment";
+		case "scene": return "builtin-scene";
+		case "particles": return "particle";
+		case "shadow": return "shadow";
+		default: return "unknown";
+	}
 }
 
 function describeFile(source: ShaderFile): ShaderSourceFileDescriptor {
@@ -148,10 +155,8 @@ export interface ShaderSourceFileDescriptor {
 	segmentKind?: ShaderSourceSegmentKind;
 }
 export type ShaderSourceLoader = (descriptor: ShaderSourceFileDescriptor) => Promise<string>;
-export type ShaderSourceSyncLoader = (descriptor: ShaderSourceFileDescriptor) => string | undefined;
 export interface ShaderSourceConfiguration {
 	loader?: ShaderSourceLoader;
-	syncLoader?: ShaderSourceSyncLoader;
 	preferCustomLoader?: boolean;
 }
 interface MutableCacheBucketStats { hits: number; misses: number }
@@ -168,7 +173,7 @@ function matchesDefinition(cached: CachedShaderResult, definition: ShaderDefinit
 	const previous = cached.definition;
 	if (previous === definition) return true;
 	if ("path" in previous) {
-		// loadFile creates a fresh import callback for the same declared file at each call site.
+		// Separate callers can supply distinct import callbacks for the same file.
 		return "path" in definition && previous.path === definition.path &&
 			previous.assetId === definition.assetId && previous.sourceKind === definition.sourceKind;
 	}
@@ -189,12 +194,15 @@ class ShaderSourceCache {
 
 	constructor(private readonly _configuration: ShaderSourceConfiguration) {}
 
-	public async load(definition: ShaderDefinition, params: unknown): Promise<ShaderSourceArtifact> {
+	/** Returns the cached artifact for the facade to clone when exposing it to a caller. */
+	public async prepare(
+		definition: ShaderDefinition, params: unknown,
+	): Promise<ShaderSourceArtifact> {
 		const resolved = resolveRequest(definition, params);
 		const prepared = this._getPrepared(definition, resolved.identity);
 		if (prepared) {
 			this._preparedStats.hits++;
-			return cloneShaderSourceArtifact(prepared);
+			return prepared;
 		}
 		this._preparedStats.misses++;
 		const result = this._getArtifactPromise(definition, definition.key, resolved);
@@ -202,28 +210,7 @@ class ShaderSourceCache {
 		if (this._resultCache.get(resolved.identity)?.promise === result) {
 			this._preparedCache.set(resolved.identity, artifact);
 		}
-		return cloneShaderSourceArtifact(this._preparedCache.get(resolved.identity) ?? artifact);
-	}
-
-	public getSync(definition: SyncShaderFile): ShaderModuleSourceArtifact {
-		const resolved = resolveRequest(definition, undefined);
-		const prepared = this._getPrepared(definition, resolved.identity);
-		if (prepared?.kind === "module") {
-			this._preparedStats.hits++;
-			return cloneShaderSourceArtifact(prepared);
-		}
-		this._preparedStats.misses++;
-		this._resultStats.misses++;
-		const file = describeFile(definition);
-		const source = createInlineCompositeShaderSource(
-			this._loadFileRawSync(file, definition), file.path, "source",
-		);
-		const artifact = moduleArtifact(definition, source);
-		this._resultCache.set(resolved.identity, {
-			key: definition.key, definition, promise: Promise.resolve(artifact),
-		});
-		this._preparedCache.set(resolved.identity, artifact);
-		return cloneShaderSourceArtifact(artifact);
+		return this._preparedCache.get(resolved.identity) ?? artifact;
 	}
 
 	/** Returns a cloned prepared artifact or throws when it was not prepared. */
@@ -316,7 +303,9 @@ class ShaderSourceCache {
 		});
 	}
 
-	private _loadFileRaw(descriptor: ShaderSourceFileDescriptor, browser: RawShaderImporter): Promise<string> {
+	private _loadFileRaw(
+		descriptor: ShaderSourceFileDescriptor, browser?: RawShaderImporter,
+	): Promise<string> {
 		const cacheKey = this._buildFileCacheKey(descriptor);
 		const cached = this._rawFileCache.get(cacheKey);
 		if (cached) { this._rawFileStats.hits++; return cached; }
@@ -328,18 +317,7 @@ class ShaderSourceCache {
 		this._rawFileCache.set(cacheKey, source);
 		return source;
 	}
-	private _loadFileRawSync(
-		descriptor: ShaderSourceFileDescriptor, definition: SyncShaderFile,
-	): string {
-		const cacheKey = this._buildFileCacheKey(descriptor);
-		if (this._rawFileCache.has(cacheKey)) this._rawFileStats.hits++; else this._rawFileStats.misses++;
-		const source = this._readShaderSourceFileSync(descriptor, definition.sync);
-		// A custom sync loader may have claimed the same identity while reading the file.
-		this._getResult(definition, definition.key);
-		this._rawFileCache.set(cacheKey, Promise.resolve(source));
-		return source;
-	}
-	private _loadFileComposite(descriptor: ShaderSourceFileDescriptor, browser: RawShaderImporter) {
+	private _loadFileComposite(descriptor: ShaderSourceFileDescriptor, browser?: RawShaderImporter) {
 		const cacheKey = this._buildFileCacheKey(descriptor);
 		const cached = this._fileCompositeCache.get(cacheKey);
 		if (cached) { this._fileCompositeStats.hits++; return cached; }
@@ -353,36 +331,24 @@ class ShaderSourceCache {
 		this._fileCompositeCache.set(cacheKey, composite);
 		return composite;
 	}
-	private async _readShaderSourceFile(descriptor: ShaderSourceFileDescriptor, browser: RawShaderImporter): Promise<string> {
+	private async _readShaderSourceFile(
+		descriptor: ShaderSourceFileDescriptor, browser?: RawShaderImporter,
+	): Promise<string> {
 		const custom = this._configuration.loader;
 		if (custom) {
 			try { return await custom({ ...descriptor }); }
 			catch (error) { if (this._configuration.preferCustomLoader) throw error; }
 		}
 		if (Platform.isNodeRuntime()) return this._readShaderSourceFileFromNode(descriptor);
-		if (!browser) throw new Error(`No shader import for "${descriptor.path}".`);
+		if (!browser) {
+			throw new Error(`No browser import for "${descriptor.path}". Enable the shader file build plugin.`);
+		}
 		return (await browser()).default;
 	}
 	private async _readShaderSourceFileFromNode(descriptor: ShaderSourceFileDescriptor): Promise<string> {
 		const importer = new Function("specifier", "return import(specifier);") as (specifier: string) => Promise<NodeFsModule>;
 		const fs = await importer("node:fs/promises");
 		return fs.readFile(new URL(descriptor.path, import.meta.url), "utf8");
-	}
-	private _readShaderSourceFileSync(
-		descriptor: ShaderSourceFileDescriptor, read: SyncShaderFile["sync"],
-	): string {
-		const custom = this._configuration.syncLoader;
-		if (custom) {
-			const result = custom({ ...descriptor });
-			if (result !== undefined) return result;
-			if (this._configuration.preferCustomLoader) throw new Error(`Custom sync shader loader did not provide "${descriptor.path}".`);
-		}
-		if (this._configuration.preferCustomLoader && this._configuration.loader) {
-			throw new Error(
-				`ShaderSource.getSync("${descriptor.key}") requires a syncLoader when preferCustomLoader is true.`,
-			);
-		}
-		return read(descriptor.path);
 	}
 	private _buildFileCacheKey(descriptor: ShaderSourceFileDescriptor): string {
 		return JSON.stringify([descriptor.scope, descriptor.key, descriptor.path, descriptor.segmentKind]);
@@ -401,38 +367,41 @@ export class ShaderSource {
 	private static _configuration: ShaderSourceConfiguration = {};
 	private static _caches = /* @__PURE__ */ createCaches({});
 
-	/** Configures source-loader overrides and clears all source caches. */
+	/** Configures source-loader overrides and clears all source caches. Pass `{}` for the defaults. */
 	public static configure(configuration: ShaderSourceConfiguration): void {
 		this._configuration = { ...configuration };
 		this.clearCache();
-	}
-
-	/** Restores the default file loaders and clears all source caches. */
-	public static resetConfiguration(): void {
-		this.configure({});
 	}
 
 	/** Loads and prepares a cloned artifact for a file or composition. */
 	public static async load<D extends ShaderDefinition>(
 		definition: D, params?: NoInfer<ShaderSourceParams<D>>,
 	): Promise<ShaderSourceResult<D>> {
-		return await this._caches[backendOf(definition.key)].load(definition, params) as
-			ShaderSourceResult<D>;
+		const artifact = await this._caches[backendOf(definition.key)].prepare(definition, params);
+		return cloneShaderSourceArtifact(artifact) as ShaderSourceResult<D>;
 	}
 
-	/** Loads a shader directly from its original file import. */
-	public static loadFile(
-		importer: RawShaderImporter, key: ShaderKey, path: string,
-		sourceKind?: ShaderFile["sourceKind"], assetId?: string,
+	/**
+	 * Loads one WGSL or GLSL file, sharing its cached read and cloning its source map.
+	 * @param path Canonical path relative to `src/shaders/`, including `./webgpu/` or
+	 * `./webgl/`. Use a string literal in browser bundles.
+	 * @returns The module artifact identified by the original path.
+	 */
+	public static loadFile(path: string): Promise<ShaderModuleSourceArtifact>;
+	public static async loadFile(
+		file: string | Pick<ShaderFile, "path" | "load">,
 	): Promise<ShaderModuleSourceArtifact> {
-		return this.load(shaderFile(key, path, importer, sourceKind, assetId));
+		// The browser transform pairs the literal with a lazy import at its use site.
+		const { path, load } = typeof file === "string" ? { path: file, load: undefined } : file;
+		if (!isShaderFilePath(path)) throw new Error(`Invalid shader file path "${path}".`);
+		return this.load({ key: path, path, load, sourceKind: fileSourceKind(path), assetId: path });
 	}
 
 	/** Prepares an artifact for subsequent synchronous access with get(). */
 	public static async prepare<D extends ShaderDefinition>(
 		definition: D, params?: NoInfer<ShaderSourceParams<D>>,
 	): Promise<void> {
-		await this.load(definition, params);
+		await this._caches[backendOf(definition.key)].prepare(definition, params);
 	}
 
 	/** Prepares a group of sources concurrently. */
@@ -441,7 +410,7 @@ export class ShaderSource {
 	): Promise<void> {
 		const caches = this._caches;
 		await Promise.all(requests.map(({ source, params }) =>
-			caches[backendOf(source.key)].load(source, params),
+			caches[backendOf(source.key)].prepare(source, params),
 		));
 	}
 
@@ -451,14 +420,6 @@ export class ShaderSource {
 	): ShaderSourceResult<D> {
 		return this._caches[backendOf(definition.key)].get(definition, params) as
 			ShaderSourceResult<D>;
-	}
-
-	/** Loads an approved synchronous shader and adds it to the prepared cache. */
-	public static getSync(definition: SyncShaderFile): ShaderModuleSourceArtifact {
-		if (typeof definition.sync !== "function") {
-			throw new Error(`Shader source "${definition.key}" is not approved for sync loading.`);
-		}
-		return this._caches[backendOf(definition.key)].getSync(definition);
 	}
 
 	/** Checks whether the exact variant is prepared. */

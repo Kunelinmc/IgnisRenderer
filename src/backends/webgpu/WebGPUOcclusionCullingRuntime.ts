@@ -244,11 +244,7 @@ export class WebGPUOcclusionCullingRuntime {
 
 	private async _ensureOcclusionResources(): Promise<void> {
 		if (!this._occlusionModule) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/utility/occlusionCulling.wgsl?raw"),
-				"webgpu.utility.occlusionCulling",
-				"./webgpu/utility/occlusionCulling.wgsl",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/utility/occlusionCulling.wgsl");
 			this._occlusionModule = await this._backend.createShaderModule({
 				label: "WebGPUOcclusionCullingShader",
 				code: shader.source.code,

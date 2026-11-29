@@ -273,12 +273,7 @@ export class WebGPUMotionBlurImplementation
 		}
 		await shared.ensureCommonResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/postprocess/motionBlur.wgsl?raw"),
-				"webgpu.postprocess.motionBlur",
-				"./webgpu/postprocess/motionBlur.wgsl",
-				"postprocess",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/motionBlur.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUMotionBlurShader",
 				code: shader.source.code,

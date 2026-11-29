@@ -14,14 +14,16 @@ syncBuiltinESMExports();
 await import("../../../../src/index.ts");
 const { ShaderSource } = await import("../../../../src/shaders/ShaderSource.ts");
 const { webglDirectiveAnimationShader } = await import("../../../../src/shaders/webgl/sources.ts");
-const { webgpuDirectiveSrgbShader, webgpuUtilityMipmapBlitShader } =
-	await import("../../../../src/shaders/webgpu/sources.ts");
+const { webgpuDirectiveSrgbShader } = await import("../../../../src/shaders/webgpu/sources.ts");
+const { loadShader } = await import("./runtime_shader_path.ts");
 assert.deepEqual(syncReads, []);
 
-for (const definition of [webglDirectiveAnimationShader, webgpuUtilityMipmapBlitShader]) {
-	const file = new URL(definition.path, shaderRoot);
-	assert.equal(ShaderSource.getSync(definition).source.code, readFileSync(file, "utf8"));
+for (const definition of [webglDirectiveAnimationShader, webgpuDirectiveSrgbShader]) {
+	const artifact = await ShaderSource.load(definition);
+	assert.equal(artifact.source.code, await fs.promises.readFile(new URL(definition.path, shaderRoot), "utf8"));
 }
-const source = await ShaderSource.load(webgpuDirectiveSrgbShader);
-const srgbFile = new URL(webgpuDirectiveSrgbShader.path, shaderRoot);
-assert.equal(source.source.code, readFileSync(srgbFile, "utf8"));
+for (const path of ["./webgpu/utility/mipmapBlit.wgsl", "./webgpu/postprocess/denoise.wgsl"]) {
+	const artifact = await loadShader(path);
+	assert.equal(artifact.source.code, await fs.promises.readFile(new URL(path, shaderRoot), "utf8"));
+}
+assert.deepEqual(syncReads, []);

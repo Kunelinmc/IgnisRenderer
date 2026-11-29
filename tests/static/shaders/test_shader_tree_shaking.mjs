@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
+
+import { shaderFileEsbuildPlugin, shaderFileVitePlugin } from "../../../scripts/shaderFilePlugins.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url)).replaceAll("\\", "/");
 const entry = "virtual:shader-tree-shaking";
@@ -19,15 +23,18 @@ async function buildEntry(source) {
 		publicDir: false,
 		logLevel: "error",
 		worker: { format: "es" },
-		plugins: [{
+		plugins: [shaderFileVitePlugin(), {
 			name: "shader-tree-shaking",
 			resolveId(id) { if (id === entry) return "\0" + id; },
 			load(id) { if (id === "\0" + entry) return source; },
 		}],
 		build: { write: false, rollupOptions: { input: entry } },
 	});
-	return result.output.filter((chunk) => chunk.type === "chunk")
-		.flatMap((chunk) => Object.keys(chunk.modules));
+	const chunks = result.output.filter((chunk) => chunk.type === "chunk");
+	return {
+		modules: chunks.flatMap((chunk) => Object.keys(chunk.modules)),
+		lazyEntries: chunks.filter((chunk) => chunk.isDynamicEntry).map((chunk) => chunk.facadeModuleId),
+	};
 }
 
 for (const entrySource of [
@@ -35,7 +42,7 @@ for (const entrySource of [
 	'import { BloomPass, Renderer, WebGLBackend, WebGPUBackend } from "/src/index.ts";' +
 		'globalThis.fixture = [new BloomPass(), Renderer, WebGLBackend, WebGPUBackend];',
 ]) {
-	const modules = await buildEntry(entrySource);
+	const { modules, lazyEntries } = await buildEntry(entrySource);
 	const excluded = /\/(?:ssr|fog|fogFragment|denoise)\.(wgsl|glsl)\?raw$|embedded(?:Sync)?ShaderSources/;
 	assert.deepEqual(modules.filter((id) => excluded.test(id)), []);
 	assert.equal(modules.filter((id) => /\/webgpu\/postprocess\/bloom\.wgsl\?raw$/.test(id)).length, 1);
@@ -48,12 +55,12 @@ for (const entrySource of [
 	}
 	if (entrySource.includes("WebGPUBackend")) {
 		assert.equal(modules.filter((id) => id.endsWith("/presentVertex.glsl?raw")).length, 1);
-		assert.ok(modules.some((id) => id.endsWith("/mipmapBlit.wgsl?raw")));
-		assert.ok(modules.some((id) => id.endsWith("/common/animation.glsl?raw")));
+		assert.ok(lazyEntries.some((id) => id?.endsWith("/webgpu/utility/mipmapBlit.wgsl?raw")));
+		assert.ok(lazyEntries.some((id) => id?.endsWith("/webgl/common/animation.glsl?raw")));
 	}
 }
 
-const sharedAssets = await buildEntry(
+const { modules: sharedAssets } = await buildEntry(
 	'import { BloomPass, FastApproximateAntiAliasingPass } from "/src/index.ts";' +
 	'globalThis.fixture = [new BloomPass(), new FastApproximateAntiAliasingPass()];',
 );
@@ -70,6 +77,7 @@ async function buildMinifiedEntry(entrySource) {
 		bundle: true,
 		write: false,
 		minify: true,
+		plugins: [shaderFileEsbuildPlugin()],
 		metafile: true,
 		platform: "browser",
 		format: "esm",
@@ -122,3 +130,38 @@ assert.deepEqual(reflections.rawModules, [
 	"webgpu/postprocess/denoise.wgsl?raw",
 	"webgpu/postprocess/ssr.wgsl?raw",
 ]);
+
+// Execute the browser loader without Node filesystem access or a global shader registry.
+async function bundleViteFixture(entry) {
+	const result = await build({
+		root, configFile: false, publicDir: false, logLevel: "silent",
+		plugins: [shaderFileVitePlugin()],
+		build: { write: false, lib: { entry, name: "fixture", formats: ["iife"] } },
+	});
+	return result[0].output[0].code;
+}
+
+async function bundleEsbuildFixture(entry) {
+	const result = await esbuild.build({
+		entryPoints: [entry], bundle: true, write: false, platform: "browser",
+		format: "iife", globalName: "fixture", loader: { ".wgsl": "text" },
+		plugins: [shaderFileEsbuildPlugin()], logLevel: "silent",
+	});
+	return result.outputFiles[0].text;
+}
+
+const fixture = fileURLToPath(new URL("./fixtures/bundled_shader_file.ts", import.meta.url));
+const runtimePath = fileURLToPath(new URL("./fixtures/runtime_shader_path.ts", import.meta.url));
+const path = "./webgpu/postprocess/denoise.wgsl";
+const expected = readFileSync(new URL("../../../src/shaders/" + path, import.meta.url), "utf8");
+for (const bundle of [bundleViteFixture, bundleEsbuildFixture]) {
+	await assert.rejects(bundle(runtimePath), /Expected a literal shader path/);
+	const code = await bundle(fixture);
+	const context = { URL, document: { baseURI: "https://example.test/" } };
+	runInNewContext(code, context);
+	assert.equal(context.fixture.callUnrelated({ loadFile: (path) => path }), "unrelated.txt");
+	const artifact = await context.fixture.loadDenoise();
+	assert.equal(artifact.source.code.replaceAll("\r\n", "\n"), expected.replaceAll("\r\n", "\n"));
+	assert.equal(artifact.source.sourceMap.segments[0].sourcePath, path);
+	assert.equal(artifact.sourceKind, "postprocess");
+}

@@ -63,7 +63,7 @@ globalThis.GPUShaderStage = {
 	FRAGMENT: previousGPUShaderStage?.FRAGMENT ?? 2,
 	COMPUTE: previousGPUShaderStage?.COMPUTE ?? 4,
 };
-ShaderSource.resetConfiguration();
+ShaderSource.configure({});
 Logger.reset();
 
 async function testWebGPUEnvironmentCombinationsRegression() {
@@ -794,7 +794,7 @@ async function run() {
 		await testSceneFrameBindingLayoutMatchesShaderContract();
 		console.log("WebGPU bridge capture/temporal tests passed");
 	} finally {
-		ShaderSource.resetConfiguration();
+		ShaderSource.configure({});
 		Logger.reset();
 		if (previousGPUShaderStage === undefined) {
 			delete globalThis.GPUShaderStage;

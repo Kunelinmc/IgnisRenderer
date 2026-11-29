@@ -1,3 +1,4 @@
+import { ShaderSource } from "../../../src/shaders/ShaderSource.ts";
 import { createBrowserTestSession } from "../helpers/browserTestSession.ts";
 
 /** @internal Browser test fixture; invoke through withBrowserFixture(). */
@@ -11,7 +12,6 @@ export function setup() {
 		const { packWebGPUVertexGeometry } = await import(
 			"../../../src/backends/webgpu/WebGPUGeometryPacking.ts"
 		);
-		const { ShaderSource } = await import("../../../src/shaders/ShaderSource.ts");
 		const {
 			ShaderBackendCompileStage,
 			ShaderRuntime,
@@ -50,10 +50,7 @@ export function setup() {
 		const shaderCompilationErrors: string[] = [];
 		const shaders = await Promise.all([
 			ShaderSource.load(webgpuSceneShader),
-			ShaderSource.loadFile(
-				() => import("../../../src/shaders/webgpu/shadow/depth.wgsl?raw"),
-				"webgpu.shadow.depth", "./webgpu/shadow/depth.wgsl", "shadow",
-			),
+			ShaderSource.loadFile("./webgpu/shadow/depth.wgsl"),
 		]);
 		for (const composite of shaders) {
 			const id = composite.key;

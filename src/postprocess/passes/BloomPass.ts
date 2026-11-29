@@ -486,12 +486,7 @@ export class WebGPUBloomImplementation
 		}
 		await shared.ensureCommonResources();
 		if (!resources.shaderModule) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/postprocess/bloom.wgsl?raw"),
-				"webgpu.postprocess.bloom",
-				"./webgpu/postprocess/bloom.wgsl",
-				"postprocess",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/bloom.wgsl");
 			resources.shaderModule = await shared.compute.createShaderModule({
 				label: "WebGPUBloomShader",
 				code: shader.source.code,

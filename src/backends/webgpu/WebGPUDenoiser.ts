@@ -242,12 +242,7 @@ export class WebGPUDenoiser {
 
 	public async ensureResources(): Promise<void> {
 		if (!this._module) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/postprocess/denoise.wgsl?raw"),
-				"webgpu.postprocess.denoise",
-				"./webgpu/postprocess/denoise.wgsl",
-				"postprocess",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/denoise.wgsl");
 			this._module = await this._compute.createShaderModule({
 				label: "WebGPUDenoiseShader",
 				code: shader.source.code,

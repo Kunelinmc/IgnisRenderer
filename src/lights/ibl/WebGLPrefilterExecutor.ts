@@ -108,8 +108,6 @@ export class WebGLPrefilterExecutor implements IBLPrefilterExecutorLike {
 					label: "IBLPrefilterVertex",
 				});
 				const fragmentSource = await ShaderSource.loadFile(
-					() => import("../../shaders/webgl/environment/iblPrefilterFragment.glsl?raw"),
-					"webgl.part.iblPrefilterFragment",
 					"./webgl/environment/iblPrefilterFragment.glsl",
 				);
 				const fragment = await resources.createShaderModule({

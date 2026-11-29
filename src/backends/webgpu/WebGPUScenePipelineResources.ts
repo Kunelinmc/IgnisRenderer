@@ -315,7 +315,7 @@ export class WebGPUScenePipelineResources implements WebGPUDrawPipelineProvider 
 			? "none" : materialState.cullMode;
 		const builtin = materialState.program.kind === "builtin";
 		const cacheKey = builtin
-			? `earlyz|webgpu.scene.depth|vsMain|mask:${isMask ? 1 : 0}|` +
+			? `earlyz|builtin|vsMain|mask:${isMask ? 1 : 0}|` +
 				`runtime:${materialState.shaderRuntime.revision}|` +
 				`mode:${materialState.shaderRuntime.mode}|` +
 				`directive:${materialState.shaderRuntime.directiveCacheTag}|` +
@@ -824,13 +824,7 @@ export class WebGPUScenePipelineResources implements WebGPUDrawPipelineProvider 
 			if (this._depthShaderModule && this._depthShaderDirectiveTag === directiveTag) {
 				return this._depthShaderModule;
 			}
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/scene/depthPrepass.wgsl?raw"),
-				"webgpu.scene.depth",
-				"./webgpu/scene/depthPrepass.wgsl",
-				"builtin-scene",
-				"scene.depthPrepass",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/scene/depthPrepass.wgsl");
 			if (this._destroyed) return null;
 			if (
 				generation !== this._shaderCacheGeneration ||

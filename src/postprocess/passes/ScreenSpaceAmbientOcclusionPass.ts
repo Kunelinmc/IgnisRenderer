@@ -791,12 +791,7 @@ export class WebGPUScreenSpaceAmbientOcclusionImplementation
 		await shared.ensureCommonResources();
 		await shared.getDenoiser(WebGPUDenoiser).ensureResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/postprocess/ssao.wgsl?raw"),
-				"webgpu.postprocess.ssao",
-				"./webgpu/postprocess/ssao.wgsl",
-				"postprocess",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/ssao.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUSSAOShader",
 				code: shader.source.code,

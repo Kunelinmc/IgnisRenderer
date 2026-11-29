@@ -32,6 +32,9 @@ Feature availability may vary by backend and device capability.
 WebGPU and WebGL use forward scene lighting. Projected decals are supported
 only by the Software backend.
 
+When bundling the GPU backends for a browser, enable the shader file plugin
+for your bundler. See the [Vite and esbuild setup](docs/migrations/README.md#built-in-shader-sources).
+
 ## Architecture
 
 `Renderer` provides the main application interface. Scene objects are organized

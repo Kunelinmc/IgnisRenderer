@@ -552,12 +552,7 @@ export class WebGPUScreenSpaceRefractionsImplementation
 		await shared.getHiZBuilder().ensureResources();
 		await shared.getDenoiser(WebGPUDenoiser).ensureResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/postprocess/ssrf.wgsl?raw"),
-				"webgpu.postprocess.screenSpaceRefractions",
-				"./webgpu/postprocess/ssrf.wgsl",
-				"postprocess",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/ssrf.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUSSRefractionShader",
 				code: shader.source.code,

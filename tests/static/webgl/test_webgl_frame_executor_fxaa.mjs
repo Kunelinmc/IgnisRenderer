@@ -1698,7 +1698,7 @@ async function testBloomLoadsSourcesThroughFullscreenSlot() {
 		} finally {
 			implementation.destroy();
 			compiler.destroy();
-			ShaderSource.resetConfiguration();
+			ShaderSource.configure({});
 		}
 	}
 }

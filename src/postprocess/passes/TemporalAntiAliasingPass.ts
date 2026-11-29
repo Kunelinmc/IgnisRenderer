@@ -633,12 +633,7 @@ export class WebGPUTemporalAntiAliasingImplementation
 		}
 		await shared.ensureCommonResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/postprocess/taa.wgsl?raw"),
-				"webgpu.postprocess.taa",
-				"./webgpu/postprocess/taa.wgsl",
-				"postprocess",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/taa.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUTAAShader",
 				code: shader.source.code,

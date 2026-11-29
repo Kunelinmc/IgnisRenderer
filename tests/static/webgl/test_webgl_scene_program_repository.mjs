@@ -307,7 +307,7 @@ async function testCachedSceneProgramObservesSourceInvalidation() {
 		assert.notStrictEqual(getProgram(), first);
 	} finally {
 		repository.destroy();
-		ShaderSource.resetConfiguration();
+		ShaderSource.configure({});
 	}
 }
 

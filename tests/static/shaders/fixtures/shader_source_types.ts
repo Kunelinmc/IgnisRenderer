@@ -13,7 +13,6 @@ import {
 import {
 	webgpuDirectiveSrgbShader as srgb,
 	webgpuSceneShader as scene,
-	webgpuUtilityMipmapBlitShader as blit,
 } from "../../../../src/shaders/webgpu/sources.ts";
 import {
 	webglSceneShader as glScene,
@@ -71,6 +70,11 @@ moduleSource.source.code;
 // @ts-expect-error Module artifacts do not contain program stages.
 moduleSource.stages;
 
+const denoise = await ShaderSource.loadFile("./webgpu/postprocess/denoise.wgsl");
+denoise.source.sourceMap;
+// @ts-expect-error The browser build supplies the importer internally.
+await ShaderSource.loadFile("./webgpu/postprocess/denoise.wgsl", () => Promise.resolve(""));
+
 const programSource = await ShaderSource.load(glScene, {
 	specialization: WEBGL_FULL_SCENE_VARIANT,
 });
@@ -80,10 +84,8 @@ programSource.source;
 
 await ShaderSource.load(glDepth, { specialization: WEBGL_ALPHA_MAP_DEPTH_VARIANT });
 await ShaderSource.load(glShadow, { specialization: { skinProfile: "skin4", morphPosition: true } });
-ShaderSource.getSync(blit).source.code;
-ShaderSource.getSync(animation).source.code;
 
-// @ts-expect-error A shader is selected with an importer, not a string key.
+// @ts-expect-error Loading a named shader requires its definition.
 await ShaderSource.load("webgpu.scene");
 // @ts-expect-error Fixed WebGPU modules do not accept specialization parameters.
 await ShaderSource.load(scene, { specialization: WEBGL_FULL_SCENE_VARIANT });
@@ -93,10 +95,6 @@ await ShaderSource.load(glScene, { specialization: WEBGL_ALPHA_MAP_DEPTH_VARIANT
 await ShaderSource.load(glShadow, { specialization: { skinProfile: "skin16", morphPosition: false } });
 // @ts-expect-error Nested parameters must reject unknown properties.
 await ShaderSource.load(glShadow, { specialization: { skinProfile: "static", morphPosition: false, typo: true } });
-// @ts-expect-error Sources without a direct synchronous asset require preparation.
-ShaderSource.getSync(scene);
-// @ts-expect-error An asynchronous direct asset must not become a sync source.
-ShaderSource.getSync(srgb);
 // @ts-expect-error Batch requests must preserve the relationship between source and params.
 await ShaderSource.prepareMany([{ source: scene, params: { specialization: WEBGL_FULL_SCENE_VARIANT } }]);
 

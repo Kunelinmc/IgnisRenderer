@@ -1,6 +1,4 @@
-import readAnimationSource from "#sync-shader/webgl/animation";
-
-import { syncShaderFile, shaderFile, shaderComposition } from "../ShaderSource";
+import { shaderFile, shaderComposition } from "../ShaderSource";
 import {
 	createShaderDirectiveModules,
 	indexShaderDirectiveFiles,
@@ -416,8 +414,9 @@ function createWebGLCompositions() {
 
 const WEBGL_COMPOSITION_MANIFEST = /* @__PURE__ */ createWebGLCompositions();
 
-export const webglDirectiveAnimationShader = /* @__PURE__ */ syncShaderFile(
-	"webgl.directive.animation", "./webgl/common/animation.glsl", readAnimationSource,
+export const webglDirectiveAnimationShader = /* @__PURE__ */ shaderFile(
+	"webgl.directive.animation", "./webgl/common/animation.glsl",
+	() => import("./common/animation.glsl?raw"),
 );
 
 export const webglDirectiveConstantsShader = /* @__PURE__ */ shaderFile(

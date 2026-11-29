@@ -159,7 +159,7 @@ This document defines logical post-process declarations, planning, backend execu
   clamped to the documented option ranges.
 - Zero overall intensity, or zero ghost and halo intensities together, must
   skip command recording and preserve the incoming color version.
-- WebGPU must load `webgpu.postprocess.lensFlare` from
+- WebGPU must load its lens flare shader from
   `src/shaders/webgpu/postprocess/lensFlare.wgsl`. Extraction, horizontal and
   vertical aperture prefiltering, aperture convolution, feature generation,
   horizontal blur, vertical blur, and composition must
@@ -175,7 +175,7 @@ This document defines logical post-process declarations, planning, backend execu
 
 ### Bloom
 
-- WebGPU bloom must load `webgpu.postprocess.bloom` from
+- WebGPU bloom must load its shader from
   `src/shaders/webgpu/postprocess/bloom.wgsl` and own one shader module shared
   by its downsample, horizontal blur, vertical blur, upsample, and composite
   compute pipelines.

@@ -723,7 +723,7 @@ async function testFullscreenSlotLoadsFilesOnDemand() {
 		assert.equal(fragment.source, CUSTOM_WEBGL_FRAGMENT);
 	} finally {
 		compiler.destroy();
-		ShaderSource.resetConfiguration();
+		ShaderSource.configure({});
 	}
 }
 

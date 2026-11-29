@@ -291,12 +291,7 @@ export class WebGPUToneMappingImplementation
 			this._resources.set(shared, resources);
 		}
 		if (!resources.module) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/postprocess/toneMapping.wgsl?raw"),
-				"webgpu.postprocess.toneMapping",
-				"./webgpu/postprocess/toneMapping.wgsl",
-				"postprocess",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/toneMapping.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUToneMappingShader",
 				code: shader.source.code,

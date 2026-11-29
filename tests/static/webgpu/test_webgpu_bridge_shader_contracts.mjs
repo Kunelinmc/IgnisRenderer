@@ -11,8 +11,6 @@ import {
 import particleRender from "../../../src/shaders/webgpu/particles/render.wgsl?raw";
 import ssao from "../../../src/shaders/webgpu/postprocess/ssao.wgsl?raw";
 import ssgi from "../../../src/shaders/webgpu/postprocess/ssgi.wgsl?raw";
-import ssrf from "../../../src/shaders/webgpu/postprocess/ssrf.wgsl?raw";
-import depthPrepass from "../../../src/shaders/webgpu/scene/depthPrepass.wgsl?raw";
 import fragmentPbr from "../../../src/shaders/webgpu/scene/fragmentPbr.wgsl?raw";
 import planarComposite from "../../../src/shaders/webgpu/utility/planarReflectionComposite.wgsl?raw";
 import {
@@ -155,23 +153,22 @@ async function testSharedFrameUniformABI() {
 		assert.equal(WEBGPU_FRAME_CAMERA_UNIFORM_LAYOUT.byteOffsetOf(name), offset);
 	}
 	assert.equal(WEBGPU_FRAME_CAMERA_UNIFORM_LAYOUT.byteSize, 272);
-	const compositions = await Promise.all([
-		webgpuSceneShader, webgpuEnvironmentShader, webgpuClusteredLightingCullShader,
-		webgpuPostprocessSsrShader, webgpuPostprocessVolumetricShader,
-	].map(async (definition) => {
-		const { key, source } = await ShaderSource.load(definition);
-		return [key, source.code];
-	}));
-	for (const [key, source] of [
-		...compositions,
-		["webgpu.scene.depth", depthPrepass],
-		["webgpu.particle", particleRender],
-		["webgpu.utility.planarReflectionComposite", planarComposite],
-		["webgpu.postprocess.ssgi", ssgi],
-		["webgpu.postprocess.screenSpaceRefractions", ssrf],
-	]) {
-		const code = compileWebGPUShader(source);
-		if (key === "webgpu.scene" || key === "webgpu.scene.depth") {
+	const depthPath = "./webgpu/scene/depthPrepass.wgsl";
+	const shaders = await Promise.all([
+		ShaderSource.load(webgpuSceneShader),
+		ShaderSource.load(webgpuEnvironmentShader),
+		ShaderSource.load(webgpuClusteredLightingCullShader),
+		ShaderSource.load(webgpuPostprocessSsrShader),
+		ShaderSource.load(webgpuPostprocessVolumetricShader),
+		ShaderSource.loadFile(depthPath),
+		ShaderSource.loadFile("./webgpu/particles/render.wgsl"),
+		ShaderSource.loadFile("./webgpu/utility/planarReflectionComposite.wgsl"),
+		ShaderSource.loadFile("./webgpu/postprocess/ssgi.wgsl"),
+		ShaderSource.loadFile("./webgpu/postprocess/ssrf.wgsl"),
+	]);
+	for (const { key, source } of shaders) {
+		const code = compileWebGPUShader(source.code);
+		if (key === webgpuSceneShader.key || key === depthPath) {
 			assert.ok(/@invariant\s+@builtin\(position\)\s+position:/.test(code),
 				`${key}: raster position must preserve depth equality across vertex programs`);
 		}
@@ -191,7 +188,7 @@ async function testSharedFrameUniformABI() {
 		assert.equal(/__WEBGPU_|#import/.test(code), false, `${key}: unresolved shader imports`);
 	}
 }
-ShaderSource.resetConfiguration();
+ShaderSource.configure({});
 Logger.reset();
 
 function testInteriorMappingUniformABI() {
@@ -1078,7 +1075,7 @@ async function run() {
 		await testWebGPUShaderConstantTokenInjection();
 		console.log("WebGPU bridge shader contracts tests passed");
 	} finally {
-		ShaderSource.resetConfiguration();
+		ShaderSource.configure({});
 		Logger.reset();
 		if (previousGPUShaderStage === undefined) {
 			delete globalThis.GPUShaderStage;

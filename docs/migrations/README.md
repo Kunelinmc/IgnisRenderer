@@ -20,21 +20,47 @@ await ShaderSource.prepareMany([{ source: webglSceneShader }]);
 const fragment = ShaderSource.get(webglSceneShader).stages.fragment;
 ```
 
-Use `loadFile(importer, key, path, sourceKind?)` for one-off file loads and
-`shaderFile(key, path, importer, sourceKind?)` for a reusable definition.
-Declare a pass-specific file at its use site. Code that previously imported
-one of these definitions from a backend's `sources.ts` can reference the
-original file with the same canonical key, source kind, and asset ID.
-The importer is relative to the calling module. The path for built-in files is
-relative to `src/shaders/` and is used for filesystem loading and diagnostics.
+Use `ShaderSource.loadFile("./webgpu/postprocess/denoise.wgsl")` for a
+standalone file. Supply the path relative to `src/shaders/`. Remove the
+import callback, key, source kind, and asset ID from these calls. File
+artifacts use the path for their key and identity. A custom loader receives
+the same path as its descriptor key. Reusable named definitions continue to
+use `shaderFile(key, path, importer, sourceKind?)`.
 Use the backend's named definition for a composition, or supply its manifest,
-key, and asset imports to `shaderComposition()`. Pass a synchronous definition
-such as `webgpuUtilityMipmapBlitShader` to `getSync()` for first-use access.
+key, and asset imports to `shaderComposition()`.
+
+Replace first-use `ShaderSource.getSync()` calls for WebGL animation with
+`await ShaderSource.load(webglDirectiveAnimationShader)`. For WebGPU mipmaps,
+use `await ShaderSource.loadFile("./webgpu/utility/mipmapBlit.wgsl")`.
+For synchronous access to a named definition after preloading, await
+`ShaderSource.prepare(definition)` first and then call `ShaderSource.get(definition)`.
+Move custom `syncLoader` implementations to the asynchronous `loader` option.
+
+Replace `ShaderSource.resetConfiguration()` with `ShaderSource.configure({})`
+to restore the default loaders and clear all source caches.
 
 Replace `ShaderSourceKey`, `ShaderSourceSyncKey`, and shader-part name types
 in deep imports with `typeof` the required definition. Use `ShaderDefinition`
 for generic consumers and pass the definition type to `ShaderSourceParams`,
 `ShaderSourceRequest`, or `ShaderSourceResult`.
+
+Import `ShaderSource` as a named binding and call `loadFile()` with a string
+literal in browser code. The repository Vite config already enables the shader
+transform. Applications that bundle the engine with Vite can use the same setup.
+
+```ts
+import { defineConfig } from "vite";
+import { shaderFileVitePlugin } from "ignisrenderer/scripts/shaderFilePlugins.mjs";
+
+export default defineConfig({
+	plugins: [shaderFileVitePlugin()],
+	worker: { format: "es", plugins: () => [shaderFileVitePlugin()] },
+});
+```
+
+For esbuild, add `shaderFileEsbuildPlugin()` from the same module to `plugins`.
+The esbuild adapter requires the optional `rollup` peer during the build.
+Node and Bun can load a runtime path directly from the shader directory.
 
 Bundlers must load `.wgsl?raw` and `.glsl?raw` imports as text. Vite
 handles these imports directly. In esbuild, set the `.wgsl` and `.glsl`

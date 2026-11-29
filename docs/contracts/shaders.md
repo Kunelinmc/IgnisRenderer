@@ -6,14 +6,16 @@ This document defines shader source ownership, composition, diagnostics, and cus
 
 ### Shader source
 
-- Consumers must import single-file shaders directly from their original WGSL
-  or GLSL files. When a single pass or service owns the file, it must declare
-  the import at its load site or fullscreen slot. Backend source modules
-  may share definitions used for composition, directive profiles, or preload.
-  `ShaderSource.loadFile()` must attach the canonical key,
-  source kind, and original path to the loaded text. A `shaderFile()` reference
-  may be shared when a consumer needs both asynchronous preparation and
-  synchronous access to the prepared artifact.
+- `ShaderSource.load(definition, params?)` must resolve a named file or
+  composition. `ShaderSource.loadFile(path)` must load a standalone file
+  by its canonical path. Paths start with `./webgpu/` or `./webgl/`,
+  relative to `src/shaders/`, and use the matching `.wgsl` or `.glsl` extension.
+  The path identifies both the module and its source-map locations.
+- Browser builds must transform literal file loads into lazy raw imports at
+  their call sites, so unused passes contribute no shader assets. Node and Bun
+  must read the same path directly. New single-file shaders require no registry.
+  Reusable `shaderFile()` definitions may provide named identities for preload,
+  directive profiles, or synchronous access to prepared artifacts.
 - Composed shaders must supply their authored manifest, source key, and
   explicit imports for their shader assets through `shaderComposition()`.
   Browser builds must recognize `?raw` imports as text. The package type entry
@@ -30,15 +32,14 @@ This document defines shader source ownership, composition, diagnostics, and cus
   program artifact must expose its composite sources through `stages`.
 - Every artifact must expose `kind`, `key`, stable `identity`, `language`, and
   `sourceKind` metadata.
-- `ShaderSource.prepare(source, params)` must load and cache the requested source
-  without returning it.
-- `ShaderSource.prepareMany(requests)` must prepare every requested source and
-  may run requests concurrently.
+- `ShaderSource.prepare(source, params)` and `ShaderSource.prepareMany(requests)`
+  must populate the prepared cache without cloning artifacts for the caller.
+  Both must resolve to `undefined`. Batch requests may run concurrently.
 - `ShaderSource.get(source, params)` must synchronously return a prepared source and
   must throw when the source is not prepared.
-- `ShaderSource.getSync(source)` must accept only definitions created with
-  `syncShaderFile()`. Synchronous assets must be available on first use
-  and populate the same prepared cache used by `ShaderSource.get()`.
+- All shader file reads must be asynchronous. WebGL must load its animation
+  include during directive profile preparation. WebGPU must load
+  `./webgpu/utility/mipmapBlit.wgsl` on demand for mipmap generation.
 - `ShaderSource.has(source, params)` must report whether `ShaderSource.get()` can
   return the requested source without asynchronous work.
 - Backend source consumers may retain a canonical artifact identity and use
@@ -47,6 +48,8 @@ This document defines shader source ownership, composition, diagnostics, and cus
   must observe scoped cache clearing and source-loader reconfiguration immediately.
 - `ShaderSource.clearCache(scope)` must clear raw, composite, assembled, and
   prepared source caches for `scope`. `scope` may be `all`, `webgpu`, or `webgl`.
+- `ShaderSource.configure({})` must restore the default loaders and clear both
+  backend caches.
 - `ShaderSource.getCacheStats()` must report cache hit, miss, and size counters
   for raw files, file composites, assembled results, and prepared results.
 - `webgl.scene` may receive an internal `params.specialization` descriptor.
@@ -101,7 +104,7 @@ This document defines shader source ownership, composition, diagnostics, and cus
   mutate cached source maps.
 - Backend manifests must declare composition inputs, specialization rules and
   directive-profile inputs. Standalone files must be loaded from their file
-  definitions or imports. Backend initialization and its fixtures must use the
+  definitions or imports. WebGL initialization and its fixtures must use the
   same `backendPreload` definitions for fixed shaders. An effect that uses
   only standalone files, such as `BloomPass`, must allow bundlers to omit
   unrelated shader assets and scene manifest initialization code.
@@ -249,12 +252,7 @@ This document defines shader source ownership, composition, diagnostics, and cus
 ```ts
 import { ShaderSource } from "./shaders/ShaderSource";
 
-const toneMapping = await ShaderSource.loadFile(
-	() => import("./shaders/webgpu/postprocess/toneMapping.wgsl?raw"),
-	"webgpu.postprocess.toneMapping",
-	"./webgpu/postprocess/toneMapping.wgsl",
-	"postprocess",
-);
+const toneMapping = await ShaderSource.loadFile("./webgpu/postprocess/toneMapping.wgsl");
 
 console.log(toneMapping.source.code);
 ```
@@ -309,14 +307,15 @@ bun tests/static/webgl/test_webgl_backend_scene_shadow_contracts.mjs
 
 ### Shader source
 
-- `ShaderSource.get()` must throw when the requested key and params have not
-  been prepared.
+- `ShaderSource.get(definition, params?)` must throw when the requested
+  definition and variant have not been prepared.
 - WebGL scene keys must normalize missing `params.specialization` to the full
   compatibility variant.
 - Browser loading must reject when the consumer's shader import fails or a
   composition references an asset without a supplied import.
-- `ShaderSource.getSync()` must throw when the requested key is not available
-  through the synchronous source contract.
+- The browser build transform must reject a `loadFile()` call with a runtime
+  path expression. `loadFile()` must reject invalid asset paths before
+  passing them to a configured loader.
 - Node loading must throw if `fs/promises` cannot read the resolved shader file.
 - `getCacheStats()` should be used for source cache diagnostics only; runtime
   and GPU compilation cache diagnostics are reported by their owning systems.
@@ -339,7 +338,9 @@ bun tests/static/webgl/test_webgl_backend_scene_shadow_contracts.mjs
 bun tests/static/shaders/test_shader_source.mjs
 bun tests/static/shaders/test_shader_tree_shaking.mjs
 bun tests/static/shaders/test_shader_material.mjs
-bunx tsc --noEmit
+bun tests/static/webgpu/test_webgpu_mipmap_generator.mjs
+bun run typecheck
+bun run typecheck:browser
 ```
 
 ## Related Documents

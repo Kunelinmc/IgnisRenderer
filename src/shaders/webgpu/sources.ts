@@ -1,6 +1,4 @@
-import readMipmapBlitSource from "#sync-shader/webgpu/mipmapBlit";
-
-import { shaderComposition, shaderFile, syncShaderFile } from "../ShaderSource";
+import { shaderComposition, shaderFile } from "../ShaderSource";
 import {
 	createShaderDirectiveModules,
 	indexShaderDirectiveFiles,
@@ -229,11 +227,3 @@ export const webgpuSceneShader = /* @__PURE__ */ shaderComposition(
 		"scene.shadowVisibility": () => import("./common/shadowVisibility.wgsl?raw"),
 	},
 );
-
-export const webgpuUtilityMipmapBlitShader = /* @__PURE__ */ syncShaderFile(
-	"webgpu.utility.mipmapBlit", "./webgpu/utility/mipmapBlit.wgsl", readMipmapBlitSource,
-);
-
-export const backendPreload = [
-	{ source: webgpuUtilityMipmapBlitShader },
-] as const;

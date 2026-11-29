@@ -322,12 +322,7 @@ export class WebGPUFogImplementation
 		}
 		await shared.ensureCommonResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/postprocess/fog.wgsl?raw"),
-				"webgpu.postprocess.fog",
-				"./webgpu/postprocess/fog.wgsl",
-				"postprocess",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/fog.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUFogShader",
 				code: shader.source.code,

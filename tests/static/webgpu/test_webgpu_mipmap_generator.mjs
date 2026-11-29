@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { Texture } from "../../../src/core/Texture.ts";
 import { TextureFormat } from "../../../src/core/TextureFormat.ts";
+import { ShaderSource } from "../../../src/shaders/ShaderSource.ts";
 import { TextureUsage } from "../../../src/backends/types.ts";
 import { WEBGPU_TEXTURE_SLOT } from "../../../src/backends/webgpu/constants.ts";
 import { WebGPUMipmapGenerator } from "../../../src/backends/webgpu/WebGPUMipmapGenerator.ts";
@@ -186,12 +187,56 @@ async function testGeneratorCoalescesConcurrentPipelineCreation() {
 	generator.destroy();
 }
 
+async function testAsyncShaderReadCanRetryAndBeInvalidated() {
+	const backend = new FakeWebGPUBackend();
+	let generator = new WebGPUMipmapGenerator(backend);
+	const formats = [TextureFormat.RGBA8Unorm, TextureFormat.BGRA8Unorm];
+	const textures = formats.map((format) => backend.createTexture({
+		width: 2, height: 2, format, mipLevelCount: 2,
+		usage: TextureUsage.TextureBinding | TextureUsage.RenderAttachment,
+	}));
+	const generate = (index) => generator.generate(textures[index], formats[index], 2);
+	const pendingRead = Promise.withResolvers();
+	let reads = 0;
+	ShaderSource.configure({
+		preferCustomLoader: true,
+		loader: async ({ path }) => {
+			assert.equal(path, "./webgpu/utility/mipmapBlit.wgsl");
+			if (++reads === 1) throw new Error("temporary mipmap read failure");
+			return pendingRead.promise;
+		},
+	});
+	try {
+		await assert.rejects(generate(0), /temporary mipmap read failure/);
+		const pending = Promise.all([generate(0), generate(1)]);
+		await waitForCondition(() => reads === 2, "Expected one shared retry");
+		assert.equal(backend.shaderModules.length, 0);
+		generator.destroy();
+		pendingRead.resolve("// mipmap test source");
+		assert.deepEqual(await pending, [false, false]);
+		assert.equal(backend.shaderModules.length, 0);
+		assert.equal(backend.samplers.length, 0);
+
+		generator = new WebGPUMipmapGenerator(backend);
+		assert.deepEqual(await Promise.all([generate(0), generate(1)]), [true, true]);
+		assert.equal(reads, 2);
+		assert.equal(backend.shaderModules.length, 1);
+		assert.equal(backend.shaderModules[0].desc.code, "// mipmap test source");
+		assert.equal(backend.renderPipelines.length, 2);
+	} finally {
+		pendingRead.resolve("// mipmap test source");
+		generator.destroy();
+		ShaderSource.configure({});
+	}
+}
+
 async function run() {
 	await testRegistryAutoGeneratesMipmapChainForMipmapMinFilter();
 	testRegistryKeepsExplicitMipmapsAuthoritative();
 	testRegistrySkipsUnsupportedMipmapFormat();
 	await testGeneratorCachesPipelinePerFormat();
 	await testGeneratorCoalescesConcurrentPipelineCreation();
+	await testAsyncShaderReadCanRetryAndBeInvalidated();
 	console.log("WebGPU mipmap generator tests passed");
 }
 

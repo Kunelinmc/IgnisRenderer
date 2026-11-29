@@ -1087,10 +1087,7 @@ export class WebGPUShadowCasterRenderer {
 		if (!this._shaderModule) {
 			if (!this._shaderModulePromise) {
 				this._shaderModulePromise = ShaderSource.loadFile(
-					() => import("../../shaders/webgpu/shadow/depth.wgsl?raw"),
-					"webgpu.shadow.depth",
 					"./webgpu/shadow/depth.wgsl",
-					"shadow",
 				).then((artifact) =>
 					this._backend.createShaderModule({
 						label: "WebGPUShadowDepthShader",

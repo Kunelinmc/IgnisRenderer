@@ -237,12 +237,7 @@ export class WebGPUGammaImplementation implements PostProcessPassImplementation<
 			this._resources.set(shared, resources);
 		}
 		if (!resources.module) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/postprocess/gamma.wgsl?raw"),
-				"webgpu.postprocess.gamma",
-				"./webgpu/postprocess/gamma.wgsl",
-				"postprocess",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/gamma.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUGammaShader",
 				code: shader.source.code,

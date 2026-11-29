@@ -4,16 +4,6 @@
   "description": "A high-performance 3D rendering engine built entirely from scratch in TypeScript, integrating a comprehensive CPU-based graphics pipeline as well as accelerated WebGL and WebGPU rendering pipelines for modern GPU rendering.",
   "main": "src/index.ts",
   "types": "src/index.ts",
-  "imports": {
-    "#sync-shader/webgl/animation": {
-      "node": "./src/shaders/readShaderFileSync.ts",
-      "default": "./src/shaders/webgl/readAnimationSource.ts"
-    },
-    "#sync-shader/webgpu/mipmapBlit": {
-      "node": "./src/shaders/readShaderFileSync.ts",
-      "default": "./src/shaders/webgpu/readMipmapBlitSource.ts"
-    }
-  },
   "directories": {
     "test": "tests"
   },
@@ -69,13 +59,21 @@
   },
   "peerDependencies": {
     "@dimforge/rapier3d-compat": "*",
-    "ammo.js": "*"
+    "ammo.js": "*",
+    "rollup": "^4.43.0",
+    "vite": "^7.3.1"
   },
   "peerDependenciesMeta": {
     "@dimforge/rapier3d-compat": {
       "optional": true
     },
     "ammo.js": {
+      "optional": true
+    },
+    "rollup": {
+      "optional": true
+    },
+    "vite": {
       "optional": true
     }
   }

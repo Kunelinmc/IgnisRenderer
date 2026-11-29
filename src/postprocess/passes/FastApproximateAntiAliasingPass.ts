@@ -417,12 +417,7 @@ export class WebGPUFastApproximateAntiAliasingImplementation
 		}
 		await shared.ensureCommonResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/postprocess/fxaa.wgsl?raw"),
-				"webgpu.postprocess.fxaa",
-				"./webgpu/postprocess/fxaa.wgsl",
-				"postprocess",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/fxaa.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUFXAAShader",
 				code: shader.source.code,

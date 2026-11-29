@@ -293,12 +293,7 @@ export class WebGPUDepthOfFieldImplementation
 		}
 		await shared.ensureCommonResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/postprocess/dof.wgsl?raw"),
-				"webgpu.postprocess.dof",
-				"./webgpu/postprocess/dof.wgsl",
-				"postprocess",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/dof.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUDOFShader",
 				code: shader.source.code,

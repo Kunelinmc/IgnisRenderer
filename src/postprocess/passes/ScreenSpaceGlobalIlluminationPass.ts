@@ -670,12 +670,7 @@ export class WebGPUScreenSpaceGlobalIlluminationImplementation
 		await shared.getHiZBuilder().ensureResources();
 		await shared.getDenoiser(WebGPUDenoiser).ensureResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.loadFile(
-				() => import("../../shaders/webgpu/postprocess/ssgi.wgsl?raw"),
-				"webgpu.postprocess.ssgi",
-				"./webgpu/postprocess/ssgi.wgsl",
-				"postprocess",
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/ssgi.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUSSGIShader",
 				code: shader.source.code,

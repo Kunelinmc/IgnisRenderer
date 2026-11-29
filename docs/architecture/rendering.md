@@ -109,9 +109,10 @@ of embedding long source strings.
 
 Each GPU backend declares shader compositions, their assets, specialization
 rules, and directive-profile inputs in a pure-data manifest. Each pass or
-service imports the standalone shaders it owns. Backend initialization and its
-consumers share definitions for preloaded shaders. WebGL fullscreen slots
-prepare optional effect fragments on demand.
+service references its standalone shaders by path. The browser build turns
+those references into lazy imports in their owning modules. WebGL initialization
+and its consumers share definitions for preloaded shaders. WebGL fullscreen
+slots prepare optional effect fragments on demand.
 `ShaderSource` owns loading, composition, and caching. Backend services
 derive specialization parameters but must not rewrite built-in shader text.
 
