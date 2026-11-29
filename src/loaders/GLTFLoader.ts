@@ -474,43 +474,6 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 		return (count - 1) * stride + numComponents * elementSize;
 	}
 
-	private _getMaterialTexture(
-		texInfo: any,
-		textures: (Texture | null)[],
-		colorSpace?: Texture["colorSpace"]
-	): Texture | null {
-		if (texInfo === undefined) return null;
-		const texIdx = texInfo.index;
-		const tex = textures[texIdx];
-		if (!tex) return null;
-
-		const transform = texInfo.extensions?.KHR_texture_transform;
-		const requiresClone =
-			!!transform || (colorSpace !== undefined && colorSpace !== tex.colorSpace);
-		if (!requiresClone) {
-			return tex;
-		}
-		const cloned = tex.clone();
-		if (colorSpace !== undefined) {
-			cloned.colorSpace = colorSpace;
-		}
-
-		if (transform) {
-			if (transform.offset !== undefined) {
-				cloned.offset.x = transform.offset[0];
-				cloned.offset.y = transform.offset[1];
-			}
-			if (transform.scale !== undefined) {
-				cloned.repeat.x = transform.scale[0];
-				cloned.repeat.y = transform.scale[1];
-			}
-			if (transform.rotation !== undefined) {
-				cloned.rotation = transform.rotation;
-			}
-		}
-		return cloned;
-	}
-
 	private _getTexCoord(texInfo: any): UVChannel {
 		if (!texInfo) return UVChannel.UV0;
 		let uv = texInfo.texCoord ?? 0;
@@ -531,6 +494,7 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 		textures: (Texture | null)[] = []
 	): Material[] {
 		if (!json.materials) return [];
+		const getMaterialTexture = createMaterialTextureResolver(textures);
 		return json.materials.map((m: any) => {
 			const pbr = m.pbrMetallicRoughness || {};
 			const baseColor = pbr.baseColorFactor || [1, 1, 1, 1];
@@ -547,11 +511,7 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 					doubleSided: m.doubleSided || false,
 				});
 				if (pbr.baseColorTexture !== undefined) {
-					const tex = this._getMaterialTexture(
-						pbr.baseColorTexture,
-						textures,
-						"sRGB"
-					);
+					const tex = getMaterialTexture(pbr.baseColorTexture, "sRGB");
 					if (tex) unlitMat.map = tex;
 				}
 				if (m.alphaMode !== undefined)
@@ -583,22 +543,14 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 				doubleSided: m.doubleSided || false,
 			});
 			if (pbr.baseColorTexture !== undefined) {
-				const tex = this._getMaterialTexture(
-					pbr.baseColorTexture,
-					textures,
-					"sRGB"
-				);
+				const tex = getMaterialTexture(pbr.baseColorTexture, "sRGB");
 				if (tex) {
 					material.map = tex;
 					material.albedoMapUV = this._getTexCoord(pbr.baseColorTexture);
 				}
 			}
 			if (pbr.metallicRoughnessTexture !== undefined) {
-				const tex = this._getMaterialTexture(
-					pbr.metallicRoughnessTexture,
-					textures,
-					"Linear"
-				);
+				const tex = getMaterialTexture(pbr.metallicRoughnessTexture, "Linear");
 				if (tex) {
 					material.metallicRoughnessMap = tex;
 					material.metallicRoughnessMapUV = this._getTexCoord(
@@ -607,11 +559,7 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 				}
 			}
 			if (m.normalTexture !== undefined) {
-				const tex = this._getMaterialTexture(
-					m.normalTexture,
-					textures,
-					"Linear"
-				);
+				const tex = getMaterialTexture(m.normalTexture, "Linear");
 				if (tex) {
 					material.normalMap = tex;
 					material.normalMapUV = this._getTexCoord(m.normalTexture);
@@ -621,22 +569,14 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 				}
 			}
 			if (m.emissiveTexture !== undefined) {
-				const tex = this._getMaterialTexture(
-					m.emissiveTexture,
-					textures,
-					"sRGB"
-				);
+				const tex = getMaterialTexture(m.emissiveTexture, "sRGB");
 				if (tex) {
 					material.emissiveMap = tex;
 					material.emissiveMapUV = this._getTexCoord(m.emissiveTexture);
 				}
 			}
 			if (m.occlusionTexture !== undefined) {
-				const tex = this._getMaterialTexture(
-					m.occlusionTexture,
-					textures,
-					"Linear"
-				);
+				const tex = getMaterialTexture(m.occlusionTexture, "Linear");
 				if (tex) {
 					material.occlusionMap = tex;
 					material.occlusionMapUV = this._getTexCoord(m.occlusionTexture);
@@ -672,22 +612,14 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 					};
 				}
 				if (specExt.specularTexture !== undefined) {
-					const tex = this._getMaterialTexture(
-						specExt.specularTexture,
-						textures,
-						"Linear"
-					);
+					const tex = getMaterialTexture(specExt.specularTexture, "Linear");
 					if (tex) {
 						material.specularMap = tex;
 						material.specularMapUV = this._getTexCoord(specExt.specularTexture);
 					}
 				}
 				if (specExt.specularColorTexture !== undefined) {
-					const tex = this._getMaterialTexture(
-						specExt.specularColorTexture,
-						textures,
-						"sRGB"
-					);
+					const tex = getMaterialTexture(specExt.specularColorTexture, "sRGB");
 					if (tex) {
 						material.specularColorMap = tex;
 						material.specularColorMapUV = this._getTexCoord(
@@ -706,11 +638,7 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 					material.clearcoatRoughness = clearExt.clearcoatRoughnessFactor;
 				}
 				if (clearExt.clearcoatTexture !== undefined) {
-					const tex = this._getMaterialTexture(
-						clearExt.clearcoatTexture,
-						textures,
-						"Linear"
-					);
+					const tex = getMaterialTexture(clearExt.clearcoatTexture, "Linear");
 					if (tex) {
 						material.clearcoatMap = tex;
 						material.clearcoatMapUV = this._getTexCoord(
@@ -719,11 +647,7 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 					}
 				}
 				if (clearExt.clearcoatRoughnessTexture !== undefined) {
-					const tex = this._getMaterialTexture(
-						clearExt.clearcoatRoughnessTexture,
-						textures,
-						"Linear"
-					);
+					const tex = getMaterialTexture(clearExt.clearcoatRoughnessTexture, "Linear");
 					if (tex) {
 						material.clearcoatRoughnessMap = tex;
 						material.clearcoatRoughnessMapUV = this._getTexCoord(
@@ -732,11 +656,7 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 					}
 				}
 				if (clearExt.clearcoatNormalTexture !== undefined) {
-					const tex = this._getMaterialTexture(
-						clearExt.clearcoatNormalTexture,
-						textures,
-						"Linear"
-					);
+					const tex = getMaterialTexture(clearExt.clearcoatNormalTexture, "Linear");
 					if (tex) {
 						material.clearcoatNormalMap = tex;
 						material.clearcoatNormalMapUV = this._getTexCoord(
@@ -764,11 +684,7 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 					material.sheenRoughnessFactor = sheenExt.sheenRoughnessFactor;
 				}
 				if (sheenExt.sheenColorTexture !== undefined) {
-					const tex = this._getMaterialTexture(
-						sheenExt.sheenColorTexture,
-						textures,
-						"sRGB"
-					);
+					const tex = getMaterialTexture(sheenExt.sheenColorTexture, "sRGB");
 					if (tex) {
 						material.sheenColorMap = tex;
 						material.sheenColorMapUV = this._getTexCoord(
@@ -777,11 +693,7 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 					}
 				}
 				if (sheenExt.sheenRoughnessTexture !== undefined) {
-					const tex = this._getMaterialTexture(
-						sheenExt.sheenRoughnessTexture,
-						textures,
-						"Linear"
-					);
+					const tex = getMaterialTexture(sheenExt.sheenRoughnessTexture, "Linear");
 					if (tex) {
 						material.sheenRoughnessMap = tex;
 						material.sheenRoughnessMapUV = this._getTexCoord(
@@ -797,11 +709,7 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 					material.iridescenceFactor = iriExt.iridescenceFactor;
 				}
 				if (iriExt.iridescenceTexture !== undefined) {
-					const tex = this._getMaterialTexture(
-						iriExt.iridescenceTexture,
-						textures,
-						"Linear"
-					);
+					const tex = getMaterialTexture(iriExt.iridescenceTexture, "Linear");
 					if (tex) {
 						material.iridescenceMap = tex;
 						material.iridescenceMapUV = this._getTexCoord(
@@ -821,11 +729,7 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 						iriExt.iridescenceThicknessMaximum;
 				}
 				if (iriExt.iridescenceThicknessTexture !== undefined) {
-					const tex = this._getMaterialTexture(
-						iriExt.iridescenceThicknessTexture,
-						textures,
-						"Linear"
-					);
+					const tex = getMaterialTexture(iriExt.iridescenceThicknessTexture, "Linear");
 					if (tex) {
 						material.iridescenceThicknessMap = tex;
 						material.iridescenceThicknessMapUV = this._getTexCoord(
@@ -850,11 +754,7 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 					material.anisotropyRotation = anisExt.anisotropyRotation;
 				}
 				if (anisExt.anisotropyTexture !== undefined) {
-					const tex = this._getMaterialTexture(
-						anisExt.anisotropyTexture,
-						textures,
-						"Linear"
-					);
+					const tex = getMaterialTexture(anisExt.anisotropyTexture, "Linear");
 					if (tex) {
 						material.anisotropyMap = tex;
 						material.anisotropyMapUV = this._getTexCoord(
@@ -870,11 +770,7 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 					material.transmissionFactor = transExt.transmissionFactor;
 				}
 				if (transExt.transmissionTexture !== undefined) {
-					const tex = this._getMaterialTexture(
-						transExt.transmissionTexture,
-						textures,
-						"Linear"
-					);
+					const tex = getMaterialTexture(transExt.transmissionTexture, "Linear");
 					if (tex) {
 						material.transmissionMap = tex;
 						material.transmissionMapUV = this._getTexCoord(
@@ -890,11 +786,7 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 					material.thicknessFactor = volExt.thicknessFactor;
 				}
 				if (volExt.thicknessTexture !== undefined) {
-					const tex = this._getMaterialTexture(
-						volExt.thicknessTexture,
-						textures,
-						"Linear"
-					);
+					const tex = getMaterialTexture(volExt.thicknessTexture, "Linear");
 					if (tex) {
 						material.thicknessMap = tex;
 						material.thicknessMapUV = this._getTexCoord(
@@ -1868,6 +1760,44 @@ export class GLTFLoader extends Loader<GLTFLoaderEvents> {
 				return value;
 		}
 	}
+}
+
+function createMaterialTextureResolver(textures: (Texture | null)[]) {
+	const variants = { Linear: new Map<number, Texture>(), sRGB: new Map<number, Texture>() };
+
+	return (texInfo: any, colorSpace: "Linear" | "sRGB"): Texture | null => {
+		const index = texInfo?.index;
+		const source = textures[index];
+		if (!source) return null;
+
+		const transform = texInfo.extensions?.KHR_texture_transform;
+		const cache = variants[colorSpace];
+		if (!transform) {
+			if (source.colorSpace === colorSpace) return source;
+			const cached = cache.get(index);
+			if (cached) return cached;
+		}
+
+		const texture = source.clone();
+		texture.colorSpace = colorSpace;
+		if (!transform) {
+			cache.set(index, texture);
+			return texture;
+		}
+
+		if (transform.offset !== undefined) {
+			texture.offset.x = transform.offset[0];
+			texture.offset.y = transform.offset[1];
+		}
+		if (transform.scale !== undefined) {
+			texture.repeat.x = transform.scale[0];
+			texture.repeat.y = transform.scale[1];
+		}
+		if (transform.rotation !== undefined) {
+			texture.rotation = transform.rotation;
+		}
+		return texture;
+	};
 }
 
 function decomposeTRS(matrix: Matrix4): {

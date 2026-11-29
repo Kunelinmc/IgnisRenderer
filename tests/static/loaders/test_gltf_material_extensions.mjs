@@ -321,6 +321,49 @@ function testSharedBaseColorTextureDoesNotCloneWithoutOverrides() {
 	assert.equal(materials[1].map, baseTex);
 }
 
+function testPackedTextureSharingAcrossMaterials() {
+	const loader = new GLTFLoader();
+	const image = new Texture({ data: new Uint8Array([64, 128, 255, 255]), width: 1, height: 1 });
+	const textures = loader.parseTextures({
+		textures: [{ source: 0 }, { source: 0, sampler: 0 }],
+		samplers: [{ wrapS: 33071 }],
+	}, [image]);
+	const ref = { index: 0 };
+	const json = {
+		materials: [
+			{
+				pbrMetallicRoughness: { baseColorTexture: ref, metallicRoughnessTexture: ref },
+				occlusionTexture: { index: 0, texCoord: 1 },
+			},
+			{
+				extensions: {
+					KHR_materials_clearcoat: { clearcoatTexture: ref },
+				},
+				occlusionTexture: {
+					index: 0,
+					extensions: { KHR_texture_transform: { offset: [0.25, 0.5] } },
+				},
+				normalTexture: { index: 1 },
+			},
+		],
+	};
+	const [surface, coat] = loader.parseMaterials(json, textures);
+	const packed = surface.metallicRoughnessMap;
+	assert.equal(packed.colorSpace, "Linear");
+	assert.equal(surface.occlusionMap, packed, "ORM slots must share the linear texture");
+	assert.equal(surface.metallicRoughnessMapUV, UVChannel.UV0);
+	assert.equal(surface.occlusionMapUV, UVChannel.UV1);
+	assert.equal(coat.clearcoatMap, packed);
+	assert.equal(surface.map, textures[0]);
+	assert.equal(surface.map.colorSpace, "sRGB");
+	assert.notEqual(coat.occlusionMap, packed);
+	assert.equal(coat.occlusionMap.offset.x, 0.25);
+	assert.equal(packed.offset.x, 0);
+	assert.notEqual(coat.normalMap, packed);
+	assert.equal(coat.normalMap.wrapS, "Clamp");
+	assert.notEqual(loader.parseMaterials(json, textures)[0].metallicRoughnessMap, packed);
+}
+
 function testTextureTransformStillCreatesDistinctTextureInstance() {
 	const loader = new GLTFLoader();
 	const baseTex = new Texture({
@@ -600,6 +643,7 @@ function run() {
 		testIridescenceExtensionParsingAndEvaluation();
 		testAnisotropyExtensionParsingAndEvaluation();
 		testSharedBaseColorTextureDoesNotCloneWithoutOverrides();
+		testPackedTextureSharingAcrossMaterials();
 		testTextureTransformStillCreatesDistinctTextureInstance();
 		testSpecularColorUsesLinearSemanticsInPBRStrategy();
 		testLinearFactorsStayLinearAcrossLoaderAndEvaluator();

@@ -36,7 +36,8 @@ This document defines model, image, and motion loading behavior for glTF, EXR, a
 #### Supported Features & Extensions
 
 The loader must support the following glTF 2.0 extensions:
-- `KHR_materials_unlit`: Must map materials to `UnlitMaterial`.
+- `KHR_materials_unlit`: Must map materials to `UnlitMaterial` and use `UV0`
+  for the base color texture.
 - `KHR_materials_emissive_strength`: Must scale emissive factors using the `emissiveStrength` multiplier.
 - `KHR_materials_ior`: Must set the index of refraction (`ior`) and update the material's `reflectance`.
 - `KHR_materials_specular`: Must parse and assign `specularFactor`, `specularColorFactor`, `specularTexture`, and `specularColorTexture`.
@@ -46,7 +47,9 @@ The loader must support the following glTF 2.0 extensions:
 - `KHR_materials_anisotropy`: Must parse and assign anisotropy strength, rotation, maps, and calculate tangent-space rotation in the evaluator.
 - `KHR_materials_transmission`: Must parse and assign transmission factors and maps.
 - `KHR_materials_volume`: Must parse and assign thickness factors, attenuation distance, maps, and attenuation color.
-- `KHR_texture_transform`: Must support texture offset, scale, rotation, and UV coordinates mapping.
+- `KHR_texture_transform`: Must support texture offset, scale, and rotation.
+  For PBR texture slots, the extension's `texCoord` must override the texture
+  reference's `texCoord`.
 - `KHR_lights_punctual`: Must support directional, point, and spot lights, mapping them to `DirectionalLight`, `PointLight`, `SpotLight`, or `AmbientLight`.
 
 #### Texture Color Spaces
@@ -69,6 +72,12 @@ The loader must construct and clone textures with appropriate color spaces:
   - Anisotropy maps (`anisotropyTexture`)
   - Clearcoat maps (`clearcoatTexture` / `clearcoatRoughnessTexture` / `clearcoatNormalTexture`)
   - Thickness maps (`thicknessTexture`)
+
+Within one `GLTFLoader.parseMaterials()` call, references without
+`KHR_texture_transform` must share one `Texture` per glTF texture index and
+requested color space, including across materials. Each PBR texture slot must
+retain its own UV channel. Each reference with `KHR_texture_transform` must
+receive a separate `Texture` so its transform can be edited independently.
 
 #### Primitive Attributes
 
