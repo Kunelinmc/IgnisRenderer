@@ -80,8 +80,10 @@ function createWebGLCompositions() {
 	const shadowTransmittance = all(scene("shadows"), scene("shadowTransmittance"));
 
 	const { model: _materialModel, ...materialFeatures } = WEBGL_FULL_SCENE_VARIANT.material;
-	const materialFields = mapShaderManifestEntries(materialFeatures, "",
-		() => ({ type: "boolean", default: false } as const));
+	// Older explicit descriptors read specular factors and allowed volume on transmission draws.
+	const materialFields = mapShaderManifestEntries(materialFeatures, "", (_value, name) => ({
+		type: "boolean", default: name === "specular" || name === "volume",
+	} as const));
 
 	const sceneSpecializationSchema = {
 		type: "record",
@@ -220,6 +222,7 @@ function createWebGLCompositions() {
 		["__WEBGL_MATERIAL_SHEEN_ROUGHNESS_MAP_LEGACY_UNIFORMS__", all(isFull, material("sheenRoughnessMap"))],
 		["__WEBGL_MATERIAL_TRANSMISSION_UNIFORMS__", isFull],
 		["__WEBGL_MATERIAL_TRANSMISSION_RUNTIME_UNIFORMS__", all(isPBR, material("transmission"))],
+		["__WEBGL_MATERIAL_VOLUME_RUNTIME_UNIFORMS__", all(isPBR, material("transmission"), material("volume"))],
 		["__WEBGL_MATERIAL_TRANSMISSION_MAP_UNIFORMS__", all(isPBR, material("transmissionMap"))],
 		["__WEBGL_MATERIAL_TRANSMISSION_MAP_LEGACY_UNIFORMS__", all(isFull, material("transmissionMap"))],
 		["__WEBGL_MATERIAL_THICKNESS_MAP_UNIFORMS__", all(isPBR, material("thicknessMap"))],

@@ -15,6 +15,7 @@ import {
 } from "../../materials/transparency";
 import type {
 	WebGPUMaterialUniformData,
+	WebGPUPBRPipelineConstants,
 	WebGPUShadingFamily,
 } from "./types";
 import {
@@ -92,6 +93,7 @@ export interface WebGPUMaterialPipelineState {
 	readonly materialRevision: number;
 	readonly pipelineKey: string;
 	readonly shaderCacheKey: string;
+	readonly pbrConstants?: WebGPUPBRPipelineConstants;
 	readonly cullMode: CullMode;
 	readonly depthWrite: boolean;
 	readonly alphaMode: AlphaMode;
@@ -220,6 +222,7 @@ export class WebGPUMaterialPipelineResolver {
 		const state: WebGPUMaterialPipelineState = {
 			materialRevision: revision,
 			pipelineKey: materialData.pipelineKey,
+			pbrConstants: materialData.shadingFamily === "pbr" ? materialData.pbrConstants : undefined,
 			shaderCacheKey,
 			cullMode: material.cullMode,
 			depthWrite: material.depthWrite,

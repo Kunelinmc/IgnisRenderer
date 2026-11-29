@@ -8,7 +8,10 @@ import type {
 	WebGPUPreparedFrameResources,
 } from "./WebGPUResourceContracts";
 import type { WebGPUScenePipelineResources } from "./WebGPUScenePipelineResources";
-import type { WebGPUSceneTargetMode } from "./WebGPUScenePassDescriptors";
+import {
+	WEBGPU_TRANSMISSION_CAPTURE_DRAW_OPTIONS,
+	type WebGPUSceneTargetMode,
+} from "./WebGPUScenePassDescriptors";
 
 export interface WebGPUSceneWarmupRequest {
 	readonly phase?: string;
@@ -17,6 +20,7 @@ export interface WebGPUSceneWarmupRequest {
 	readonly sceneTargetMode: WebGPUSceneTargetMode;
 	readonly sampleCount: number;
 	readonly enableEarlyZPrepass: boolean;
+	readonly transmissionCapturePackets?: readonly DrawPacket[];
 	yieldIfNeeded(): Promise<void>;
 }
 
@@ -48,51 +52,50 @@ export class WebGPUSceneDrawResources {
 		let skipped = 0;
 		let failed = 0;
 		const errors = [];
-		for (const packet of request.packets) {
-			const compileVariant = async (
-				options: WebGPUDrawResourceOptions,
-			): Promise<boolean> => {
-				total++;
-				try {
-					const draws = await this.getDrawResources(
-						packet,
-						request.frameResources,
-						options,
-					);
-					if (draws && draws.length > 0) {
-						compiled++;
-						return true;
-					}
-					skipped++;
-					return false;
-				} catch (error) {
-					failed++;
-					errors.push(toShaderCompileError(
-						error,
-						"webgpu",
-						`WebGPUSceneWarmup:${packet.submission.id}:${options.drawMode ?? "default"}`,
-					));
-					return false;
-				} finally {
-					await request.yieldIfNeeded();
+		const compileVariant = async (
+			packet: DrawPacket,
+			options: WebGPUDrawResourceOptions,
+		): Promise<boolean> => {
+			total++;
+			try {
+				const draws = await this.getDrawResources(packet, request.frameResources, options);
+				if (draws && draws.length > 0) {
+					compiled++;
+					return true;
 				}
-			};
-			await compileVariant({
+				skipped++;
+				return false;
+			} catch (error) {
+				failed++;
+				const mode = options.transparentPipelineMode ?? options.drawMode ?? "default";
+				errors.push(toShaderCompileError(
+					error, "webgpu", `WebGPUSceneWarmup:${packet.submission.id}:${mode}`,
+				));
+				return false;
+			} finally {
+				await request.yieldIfNeeded();
+			}
+		};
+		for (const packet of request.packets) {
+			await compileVariant(packet, {
 				sceneTargetMode: request.sceneTargetMode,
 				sampleCount: request.sampleCount,
 			});
 			if (request.enableEarlyZPrepass) {
-				const earlyZCompiled = await compileVariant({
+				const earlyZCompiled = await compileVariant(packet, {
 					sceneTargetMode: request.sceneTargetMode,
 					drawMode: "early-z-prepass",
 					sampleCount: request.sampleCount,
 				});
-				if (earlyZCompiled) await compileVariant({
+				if (earlyZCompiled) await compileVariant(packet, {
 					sceneTargetMode: request.sceneTargetMode,
 					drawMode: "early-z-color",
 					sampleCount: request.sampleCount,
 				});
 			}
+		}
+		for (const packet of request.transmissionCapturePackets ?? []) {
+			await compileVariant(packet, WEBGPU_TRANSMISSION_CAPTURE_DRAW_OPTIONS);
 		}
 		return {
 			phase: request.phase ?? "webgpu-scene",

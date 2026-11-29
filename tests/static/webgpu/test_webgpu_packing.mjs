@@ -62,16 +62,6 @@ function readVec(layout, data, path, length) {
 	return Array.from(floats.slice(offset, offset + length));
 }
 
-function readU32Vec(layout, data, path, length) {
-	const offset = layout.byteOffsetOf(path) >> 2;
-	return Array.from(
-		new Uint32Array(data.buffer, data.byteOffset, data.length).slice(
-			offset,
-			offset + length
-		)
-	);
-}
-
 function createTextureSlot(transformA, transformB) {
 	return {
 		map: null,
@@ -105,7 +95,6 @@ function createPBRMaterialData() {
 		sheenColorClearcoatNormalScale: [37, 38, 39, 40],
 		attenuationColor: [41, 42, 43, 44],
 		anisotropyParams: [45, 46, 47, 48],
-		pbrMasks: [61, 62, 0, 0],
 	};
 }
 
@@ -157,10 +146,11 @@ function testSeparatedMaterialUniformPacking() {
 	]);
 
 	const pbrData = packPBRMaterialUniformData(createPBRMaterialData());
-	assert.equal(pbrData.length * 4, WEBGPU_PBR_MATERIAL_UNIFORM_BYTE_SIZE);
+	assert.equal(WEBGPU_PBR_MATERIAL_UNIFORM_BYTE_SIZE, 128);
+	assert.equal(pbrData.byteLength, WEBGPU_PBR_MATERIAL_UNIFORM_BYTE_SIZE);
 	assert.deepEqual(
-		readU32Vec(WEBGPU_PBR_MATERIAL_UNIFORM_LAYOUT, pbrData, "pbrMasks", 4),
-		[61, 62, 0, 0],
+		readVec(WEBGPU_PBR_MATERIAL_UNIFORM_LAYOUT, pbrData, "anisotropyParams", 4),
+		[45, 46, 47, 48],
 	);
 
 	const legacy = { ambientShininess: [29, 30, 31, 32], specular: [33, 34, 35, 0] };

@@ -1,5 +1,4 @@
 import type { Vec3Tuple } from "../../maths/Vector3";
-import type { Vec4Tuple } from "../../maths/Vector4";
 import { clamp, sRGBToLinear } from "../../maths/Common";
 import {
 	type Material,
@@ -36,13 +35,14 @@ import type {
 } from "./types";
 
 // WebGPU-private ABI matching PBR_FEATURE_* in common/constants.wgsl.
-const PBR_LOBE_FLAGS = [
+const PBR_EFFECT_FLAGS = [
 	["specular", 1 << 4],
 	["clearcoat", 1 << 5],
 	["sheen", 1 << 6],
 	["iridescence", 1 << 7],
 	["anisotropy", 1 << 8],
 	["transmission", 1 << 9],
+	["volume", 1 << 10],
 ] as const;
 
 // Texture-presence bits follow WebGPU texture slots, independently of material encoding.
@@ -66,20 +66,20 @@ const PBR_TEXTURE_SLOTS: ReadonlyArray<readonly [keyof PBRMaterialTexturePresenc
 	["anisotropyMap", WEBGPU_TEXTURE_SLOT.ANISOTROPY],
 ];
 
-function packPBRShaderFlags(features: ResolvedPBRMaterialFeatures): Vec4Tuple {
-	const textures = features.textures;
-	let featureMask = (textures.baseColorMap ? 1 << 0 : 0) |
-		(textures.metallicRoughnessMap ? 1 << 1 : 0) |
-		(textures.normalMap ? 1 << 2 : 0) |
-		(textures.occlusionMap ? 1 << 3 : 0);
-	for (const [name, flag] of PBR_LOBE_FLAGS) {
+function packPBRFeatureMask(features: ResolvedPBRMaterialFeatures): number {
+	let featureMask = 0;
+	for (const [name, flag] of PBR_EFFECT_FLAGS) {
 		if (features[name]) featureMask |= flag;
 	}
-	let textureMask = 0;
+	return featureMask;
+}
+
+function packPBRTextureMask(textures: Readonly<PBRMaterialTexturePresence>): number {
+	let mask = 0;
 	for (const [name, slot] of PBR_TEXTURE_SLOTS) {
-		if (textures[name]) textureMask |= 1 << slot;
+		if (textures[name]) mask |= 1 << slot;
 	}
-	return [featureMask >>> 0, textureMask >>> 0, 0, 0];
+	return mask;
 }
 
 export function createWebGPUMaterialUniformData(
@@ -149,8 +149,6 @@ export function createWebGPUMaterialUniformData(
 	const phongShininess = Math.max(mat.shininess ?? 32, 0);
 	const emissiveIntensity = clamp(mat.emissiveIntensity ?? 1, 0, 64);
 	const textureSlots = createMaterialTextureSlots(material);
-	const pbrMasks: Vec4Tuple = isPBR ?
-		packPBRShaderFlags(resolvePBRMaterialFeatures(material)) : [0, 0, 0, 0];
 	const shaderUniforms = createShaderUniformData(material);
 
 	pushMaterialWarnings(material, warnings);
@@ -191,9 +189,18 @@ export function createWebGPUMaterialUniformData(
 		warnings,
 	};
 	if (shadingFamily === "pbr") {
+		const features = resolvePBRMaterialFeatures(material);
+		if (!(material instanceof ShaderMaterial)) {
+			for (const [name, slot] of PBR_TEXTURE_SLOTS) {
+				if (!features.activeTextures[name]) textureSlots[slot].map = null;
+			}
+		}
+		const featureMask = packPBRFeatureMask(features);
+		const textureMask = packPBRTextureMask(features.activeTextures);
 		return {
 			...base,
 			shadingFamily,
+			pbrConstants: { PBR_FEATURE_MASK: featureMask, PBR_TEXTURE_MASK: textureMask },
 			lighting: {
 				surfaceParams0: [roughness, metalness, reflectance, 0],
 				surfaceParams1: [
@@ -233,7 +240,6 @@ export function createWebGPUMaterialUniformData(
 					Math.sin(anisotropyRotation),
 					0,
 				],
-				pbrMasks,
 			},
 		};
 	}

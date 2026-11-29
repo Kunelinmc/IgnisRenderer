@@ -80,7 +80,6 @@ struct PBRMaterialUniforms {
 	sheenColorClearcoatNormalScale: vec4<f32>,
 	attenuationColor: vec4<f32>,
 	anisotropyParams: vec4<f32>,
-	pbrMasks: vec4<u32>,
 }
 
 struct PhongMaterialUniforms {

@@ -645,6 +645,21 @@ async function testPipelineCachesUseNativeShaderIdentityAcrossFacades() {
 	assert.equal(resources.getRenderPipeline(renderA), resources.getRenderPipeline(renderC));
 	assert.equal(device.renderPipelineDescs.length, 1,
 		"vertex and fragment aliases must preserve native pipeline cache identity");
+	const withConstants = (constants) => {
+		const desc = render(first, alias);
+		desc.fragment.constants = constants;
+		return backend.createPipeline(desc);
+	};
+	const [base, equivalent, coated] = await Promise.all([
+		withConstants({ PBR_FEATURE_MASK: 0, PBR_TEXTURE_MASK: 1 }),
+		withConstants({ PBR_TEXTURE_MASK: 1, PBR_FEATURE_MASK: 0 }),
+		withConstants({ PBR_FEATURE_MASK: 32, PBR_TEXTURE_MASK: 1 }),
+	]);
+	assert.equal(resources.getRenderPipeline(base), resources.getRenderPipeline(equivalent));
+	assert.notEqual(resources.getRenderPipeline(base), resources.getRenderPipeline(coated));
+	assert.deepEqual(device.renderPipelineDescs.at(-1).fragment.constants,
+		{ PBR_FEATURE_MASK: 32, PBR_TEXTURE_MASK: 1 });
+	for (const pipeline of [base, equivalent, coated]) pipeline.destroy();
 	first.destroy();
 	await assert.rejects(() => backend.createPipeline(render(first, alias)), /not live/,
 		"a retired facade must be rejected even when an equivalent native pipeline is cached");

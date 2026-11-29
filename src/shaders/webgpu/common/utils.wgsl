@@ -48,16 +48,35 @@ fn resolveIBLSpecularEnergy(
 
 fn emptyPBRMaterial() -> PBRMaterialUniforms {
 	return PBRMaterialUniforms(
-		vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0),
-		vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0),
-		vec4<f32>(0.0), vec4<f32>(0.0), vec4<u32>(0u)
+		vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0),
+		vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0)
 	);
 }
 
 fn resolvePBRLightingMaterial() -> ResolvedLightingMaterial {
-	return ResolvedLightingMaterial(
-		SHADING_PBR, pbrMaterial, vec4<f32>(0.0), vec4<f32>(0.0)
-	);
+	// Neutralize inactive lobes once for forward, OIT and transmission capture.
+	var pbr = pbrMaterial;
+	if (!hasPBRFeature(PBR_FEATURE_SPECULAR)) {
+		pbr.specularColorFactor = vec4<f32>(1.0);
+	}
+	if (!hasPBRFeature(PBR_FEATURE_CLEARCOAT)) {
+		pbr.surfaceParams1.z = 0.0;
+	}
+	if (!hasPBRFeature(PBR_FEATURE_SHEEN)) {
+		pbr.sheenColorClearcoatNormalScale = vec4<f32>(
+			vec3<f32>(0.0), pbr.sheenColorClearcoatNormalScale.w
+		);
+	}
+	if (!hasPBRFeature(PBR_FEATURE_IRIDESCENCE)) {
+		pbr.surfaceParams3.y = 0.0;
+	}
+	if (!hasPBRFeature(PBR_FEATURE_TRANSMISSION)) {
+		pbr.surfaceParams2.y = 0.0;
+	}
+	if (!hasPBRFeature(PBR_FEATURE_VOLUME)) {
+		pbr.surfaceParams2.w = 0.0;
+	}
+	return ResolvedLightingMaterial(SHADING_PBR, pbr, vec4<f32>(0.0), vec4<f32>(0.0));
 }
 
 fn resolvePhongLightingMaterial() -> ResolvedLightingMaterial {
@@ -84,12 +103,12 @@ fn resolveUnlitLightingMaterial() -> ResolvedLightingMaterial {
 	);
 }
 
-fn hasPBRFeature(material: ResolvedLightingMaterial, feature: u32) -> bool {
-	return (material.pbr.pbrMasks.x & feature) != 0u;
+fn hasPBRFeature(feature: u32) -> bool {
+	return (PBR_FEATURE_MASK & feature) != 0u;
 }
 
-fn hasPBRTexture(material: ResolvedLightingMaterial, textureFeature: u32) -> bool {
-	return (material.pbr.pbrMasks.y & textureFeature) != 0u;
+fn hasPBRTexture(textureFeature: u32) -> bool {
+	return (PBR_TEXTURE_MASK & textureFeature) != 0u;
 }
 
 fn isFiniteF32(value: f32) -> bool {
@@ -219,12 +238,12 @@ fn resolveAnisotropyDirection(
 	uv2: vec2<f32>,
 	uv3: vec2<f32>
 ) -> vec3<f32> {
-	if (!hasPBRFeature(material, PBR_FEATURE_ANISOTROPY)) {
+	if (!hasPBRFeature(PBR_FEATURE_ANISOTROPY)) {
 		return vec3<f32>(1.0, 0.0, 0.0);
 	}
 	var strength = clamp(material.pbr.anisotropyParams.x, 0.0, 1.0);
 	var direction = vec2<f32>(1.0, 0.0);
-	if (hasPBRTexture(material, PBR_TEXTURE_ANISOTROPY_MAP)) {
+	if (hasPBRTexture(PBR_TEXTURE_ANISOTROPY_MAP)) {
 		let texel = sampleLinearTexture(
 			anisotropyTexture,
 			transmissionSampler,

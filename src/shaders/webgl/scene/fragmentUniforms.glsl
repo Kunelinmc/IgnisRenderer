@@ -87,6 +87,7 @@ __WEBGL_MATERIAL_TRANSMISSION_RUNTIME_UNIFORMS__
 uniform sampler2D uTransmissionBackgroundMap;
 uniform int uHasTransmissionBackgroundMap;
 uniform vec2 uTransmissionBackgroundInvSize;
+__WEBGL_MATERIAL_VOLUME_RUNTIME_UNIFORMS__
 uniform float uTransmissionModelScale;
 uniform sampler2D uTransmissionDepthMap;
 uniform int uHasTransmissionDepthMap;

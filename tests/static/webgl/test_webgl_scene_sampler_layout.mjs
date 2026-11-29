@@ -9,7 +9,10 @@ import {
 import {
 	resolveWebGLBuiltinSceneVariant,
 } from "../../../src/backends/webgl/WebGLSceneProgramVariants.ts";
+import { Texture } from "../../../src/core/Texture.ts";
 import { PBRMaterial } from "../../../src/materials/PBRMaterial.ts";
+import { createWebGPUMaterialUniformData } from "../../../src/backends/webgpu/material.ts";
+import { WEBGPU_TEXTURE_SLOT } from "../../../src/backends/webgpu/constants.ts";
 
 function testFullLayoutIsDenseAndCollisionFree() {
 	const layout = createWebGLSceneSamplerLayout(
@@ -120,6 +123,33 @@ function testInactiveExtensionMapsArePruned() {
 	assert.equal(whiteSpecularVariant.material.specularColorMap, true);
 }
 
+function testTransmissionVariantParity() {
+	const thicknessMap = new Texture({ width: 1, height: 1, data: new Uint8ClampedArray(4) });
+	const material = new PBRMaterial({ thicknessMap, transmissionFactor: 1 });
+	const resolve = () => {
+		const gl = resolveWebGLBuiltinSceneVariant(
+			{ features: {} }, material, "single", 0,
+			{ lightState: null, enableShadowTransmittance: false },
+		);
+		const samplers = createWebGLSceneSamplerLayout(64, gl).activeSamplerNames;
+		const gpu = createWebGPUMaterialUniformData(material).pbrConstants;
+		assert.equal(gl.material.volume, !!(gpu.PBR_FEATURE_MASK & (1 << 10)));
+		assert.equal(gl.material.specular, !!(gpu.PBR_FEATURE_MASK & (1 << 4)));
+		assert.equal(samplers.includes("uThicknessMap"),
+			!!(gpu.PBR_TEXTURE_MASK & (1 << WEBGPU_TEXTURE_SLOT.THICKNESS)));
+		assert.equal(samplers.includes("uTransmissionDepthMap"), gl.material.volume);
+		assert.equal(samplers.includes("uTransmissionBackgroundMap"), gl.material.transmission);
+		return gl.material;
+	};
+	assert.equal(resolve().volume, false);
+	material.thicknessFactor = 0.5;
+	assert.equal(resolve().volume, true);
+	material.specularColor.r = 0;
+	assert.equal(resolve().specular, true);
+	material.transmissionFactor = 0;
+	assert.equal(resolve().volume, false);
+}
+
 function testCustomLayoutDeduplicatesActiveNames() {
 	const layout = createWebGLSceneSamplerLayout(
 		2,
@@ -181,6 +211,7 @@ function testSparseShadowLayoutFitsBelowLegacyThreshold() {
 testFullLayoutIsDenseAndCollisionFree();
 testOverflowHasStableDiagnostic();
 testInactiveExtensionMapsArePruned();
+testTransmissionVariantParity();
 testCustomLayoutDeduplicatesActiveNames();
 testSparseShadowLayoutFitsBelowLegacyThreshold();
 console.log("WebGL scene sampler layout tests passed");

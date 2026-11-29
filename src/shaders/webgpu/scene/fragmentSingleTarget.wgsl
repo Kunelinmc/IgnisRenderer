@@ -37,7 +37,7 @@ fn shadeTransmissionCapture(
 	let isWireframe = (materialRenderFlags & 1u) != 0u;
 
 	var baseSample = vec4<f32>(1.0);
-	if (!isWireframe && hasPBRTexture(material, PBR_TEXTURE_BASE_COLOR_MAP)) {
+	if (!isWireframe && hasPBRTexture(PBR_TEXTURE_BASE_COLOR_MAP)) {
 		baseSample = sampleColorTexture(
 			baseColorTexture,
 			baseColorSampler,
@@ -69,7 +69,7 @@ fn shadeTransmissionCapture(
 	let geometryNormal = normal;
 
 	var normalSample = vec3<f32>(0.5, 0.5, 1.0);
-	if (hasPBRTexture(material, PBR_TEXTURE_NORMAL_MAP)) {
+	if (hasPBRTexture(PBR_TEXTURE_NORMAL_MAP)) {
 		normalSample = sampleLinearTexture(
 			normalTexture,
 			normalSampler,
@@ -93,7 +93,7 @@ fn shadeTransmissionCapture(
 		resolvePBRGeometricNormal(input.worldPosition, viewDir, geometryNormal), viewDir);
 
 	var mrSample = vec4<f32>(1.0);
-	if (hasPBRTexture(material, PBR_TEXTURE_METALLIC_ROUGHNESS_MAP)) {
+	if (hasPBRTexture(PBR_TEXTURE_METALLIC_ROUGHNESS_MAP)) {
 		mrSample = sampleLinearTexture(
 			metallicRoughnessTexture,
 			metallicRoughnessSampler,
@@ -106,8 +106,8 @@ fn shadeTransmissionCapture(
 	}
 	var transmissionSample = vec4<f32>(1.0);
 	if (
-		hasPBRFeature(material, PBR_FEATURE_TRANSMISSION) &&
-		hasPBRTexture(material, PBR_TEXTURE_TRANSMISSION_MAP)
+		hasPBRFeature(PBR_FEATURE_TRANSMISSION) &&
+		hasPBRTexture(PBR_TEXTURE_TRANSMISSION_MAP)
 	) {
 		transmissionSample = sampleLinearTexture(
 			transmissionTexture,
@@ -121,8 +121,8 @@ fn shadeTransmissionCapture(
 	}
 	var thicknessSample = vec4<f32>(1.0);
 	if (
-		hasPBRFeature(material, PBR_FEATURE_TRANSMISSION) &&
-		hasPBRTexture(material, PBR_TEXTURE_THICKNESS_MAP)
+		hasPBRFeature(PBR_FEATURE_TRANSMISSION) &&
+		hasPBRTexture(PBR_TEXTURE_THICKNESS_MAP)
 	) {
 		thicknessSample = sampleLinearTexture(
 			thicknessTexture,

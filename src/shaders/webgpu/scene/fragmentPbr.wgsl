@@ -191,7 +191,7 @@ fn shadePBR(
 	let linearDepth = context.linearDepth;
 
 	var mrSample = vec4<f32>(1.0);
-	if (hasPBRTexture(material, PBR_TEXTURE_METALLIC_ROUGHNESS_MAP)) {
+	if (hasPBRTexture(PBR_TEXTURE_METALLIC_ROUGHNESS_MAP)) {
 		mrSample = sampleLinearTexture(
 			metallicRoughnessTexture,
 			metallicRoughnessSampler,
@@ -203,7 +203,7 @@ fn shadePBR(
 		);
 	}
 	var occlusionSample = vec4<f32>(1.0);
-	if (hasPBRTexture(material, PBR_TEXTURE_OCCLUSION_MAP)) {
+	if (hasPBRTexture(PBR_TEXTURE_OCCLUSION_MAP)) {
 		occlusionSample = sampleLinearTexture(
 			occlusionTexture,
 			occlusionSampler,
@@ -216,11 +216,11 @@ fn shadePBR(
 	}
 	var specularSample = vec4<f32>(1.0);
 	if (
-		hasPBRFeature(material, PBR_FEATURE_SPECULAR) &&
+		hasPBRFeature(PBR_FEATURE_SPECULAR) &&
 		material.pbr.specularColorFactor.a > EPSILON &&
 		max(max(material.pbr.specularColorFactor.r, material.pbr.specularColorFactor.g),
 			material.pbr.specularColorFactor.b) > EPSILON &&
-		hasPBRTexture(material, PBR_TEXTURE_SPECULAR_MAP)
+		hasPBRTexture(PBR_TEXTURE_SPECULAR_MAP)
 	) {
 		specularSample = sampleLinearTexture(
 			specularTexture,
@@ -234,11 +234,11 @@ fn shadePBR(
 	}
 	var specularColorSample = vec4<f32>(1.0);
 	if (
-		hasPBRFeature(material, PBR_FEATURE_SPECULAR) &&
+		hasPBRFeature(PBR_FEATURE_SPECULAR) &&
 		material.pbr.specularColorFactor.a > EPSILON &&
 		max(max(material.pbr.specularColorFactor.r, material.pbr.specularColorFactor.g),
 			material.pbr.specularColorFactor.b) > EPSILON &&
-		hasPBRTexture(material, PBR_TEXTURE_SPECULAR_COLOR_MAP)
+		hasPBRTexture(PBR_TEXTURE_SPECULAR_COLOR_MAP)
 	) {
 		specularColorSample = sampleColorTexture(
 			specularColorTexture,
@@ -252,8 +252,8 @@ fn shadePBR(
 	}
 	var clearcoatSample = vec4<f32>(1.0);
 	if (
-		hasPBRFeature(material, PBR_FEATURE_CLEARCOAT) &&
-		hasPBRTexture(material, PBR_TEXTURE_CLEARCOAT_MAP)
+		hasPBRFeature(PBR_FEATURE_CLEARCOAT) &&
+		hasPBRTexture(PBR_TEXTURE_CLEARCOAT_MAP)
 	) {
 		clearcoatSample = sampleLinearTexture(
 			clearcoatTexture,
@@ -267,8 +267,8 @@ fn shadePBR(
 	}
 	var clearcoatRoughnessSample = vec4<f32>(1.0);
 	if (
-		hasPBRFeature(material, PBR_FEATURE_CLEARCOAT) &&
-		hasPBRTexture(material, PBR_TEXTURE_CLEARCOAT_ROUGHNESS_MAP)
+		hasPBRFeature(PBR_FEATURE_CLEARCOAT) &&
+		hasPBRTexture(PBR_TEXTURE_CLEARCOAT_ROUGHNESS_MAP)
 	) {
 		clearcoatRoughnessSample = sampleLinearTexture(
 			clearcoatRoughnessTexture,
@@ -282,8 +282,8 @@ fn shadePBR(
 	}
 	var sheenColorSample = vec4<f32>(1.0);
 	if (
-		hasPBRFeature(material, PBR_FEATURE_SHEEN) &&
-		hasPBRTexture(material, PBR_TEXTURE_SHEEN_COLOR_MAP)
+		hasPBRFeature(PBR_FEATURE_SHEEN) &&
+		hasPBRTexture(PBR_TEXTURE_SHEEN_COLOR_MAP)
 	) {
 		sheenColorSample = sampleColorTexture(
 			sheenColorTexture,
@@ -297,8 +297,8 @@ fn shadePBR(
 	}
 	var sheenRoughnessSample = vec4<f32>(1.0);
 	if (
-		hasPBRFeature(material, PBR_FEATURE_SHEEN) &&
-		hasPBRTexture(material, PBR_TEXTURE_SHEEN_ROUGHNESS_MAP)
+		hasPBRFeature(PBR_FEATURE_SHEEN) &&
+		hasPBRTexture(PBR_TEXTURE_SHEEN_ROUGHNESS_MAP)
 	) {
 		sheenRoughnessSample = sampleLinearTexture(
 			sheenRoughnessTexture,
@@ -312,8 +312,8 @@ fn shadePBR(
 	}
 	var transmissionSample = vec4<f32>(1.0);
 	if (
-		hasPBRFeature(material, PBR_FEATURE_TRANSMISSION) &&
-		hasPBRTexture(material, PBR_TEXTURE_TRANSMISSION_MAP)
+		hasPBRFeature(PBR_FEATURE_TRANSMISSION) &&
+		hasPBRTexture(PBR_TEXTURE_TRANSMISSION_MAP)
 	) {
 		transmissionSample = sampleLinearTexture(
 			transmissionTexture,
@@ -327,8 +327,8 @@ fn shadePBR(
 	}
 	var thicknessSample = vec4<f32>(1.0);
 	if (
-		hasPBRFeature(material, PBR_FEATURE_TRANSMISSION) &&
-		hasPBRTexture(material, PBR_TEXTURE_THICKNESS_MAP)
+		hasPBRFeature(PBR_FEATURE_TRANSMISSION) &&
+		hasPBRTexture(PBR_TEXTURE_THICKNESS_MAP)
 	) {
 		thicknessSample = sampleLinearTexture(
 			thicknessTexture,
@@ -342,8 +342,8 @@ fn shadePBR(
 	}
 	var iridescenceSample = vec4<f32>(1.0);
 	if (
-		hasPBRFeature(material, PBR_FEATURE_IRIDESCENCE) &&
-		hasPBRTexture(material, PBR_TEXTURE_IRIDESCENCE_MAP)
+		hasPBRFeature(PBR_FEATURE_IRIDESCENCE) &&
+		hasPBRTexture(PBR_TEXTURE_IRIDESCENCE_MAP)
 	) {
 		iridescenceSample = sampleLinearTexture(
 			iridescenceTexture,
@@ -357,8 +357,8 @@ fn shadePBR(
 	}
 	var iridescenceThicknessSample = vec4<f32>(1.0);
 	if (
-		hasPBRFeature(material, PBR_FEATURE_IRIDESCENCE) &&
-		hasPBRTexture(material, PBR_TEXTURE_IRIDESCENCE_THICKNESS_MAP)
+		hasPBRFeature(PBR_FEATURE_IRIDESCENCE) &&
+		hasPBRTexture(PBR_TEXTURE_IRIDESCENCE_THICKNESS_MAP)
 	) {
 		iridescenceThicknessSample = sampleLinearTexture(
 			iridescenceThicknessTexture,
@@ -372,7 +372,7 @@ fn shadePBR(
 	}
 
 	var normalSample = vec3<f32>(0.5, 0.5, 1.0);
-	if (hasPBRTexture(material, PBR_TEXTURE_NORMAL_MAP)) {
+	if (hasPBRTexture(PBR_TEXTURE_NORMAL_MAP)) {
 		normalSample = sampleLinearTexture(
 			normalTexture,
 			normalSampler,
@@ -385,8 +385,8 @@ fn shadePBR(
 	}
 	var clearcoatNormalSample = vec3<f32>(0.5, 0.5, 1.0);
 	if (
-		hasPBRFeature(material, PBR_FEATURE_CLEARCOAT) &&
-		hasPBRTexture(material, PBR_TEXTURE_CLEARCOAT_NORMAL_MAP)
+		hasPBRFeature(PBR_FEATURE_CLEARCOAT) &&
+		hasPBRTexture(PBR_TEXTURE_CLEARCOAT_NORMAL_MAP)
 	) {
 		clearcoatNormalSample = sampleLinearTexture(
 			clearcoatNormalTexture,
@@ -848,18 +848,16 @@ fn shadePBR(
 			specularIBLWeight *
 			clearcoatSpecularAttenuation;
 
-		let clearcoatNdotV = max(dot(clearcoatNormal, viewDir), PBR_MIN_NDOTV);
-		let clearcoatReflectionDir = reflectViewDirection(clearcoatNormal, viewDir);
-		let clearcoatPrefiltered = sampleEnvironmentSpecular(
-			clearcoatReflectionDir,
-			clearcoatRoughness,
-			input.worldPosition
-		);
-		let clearcoatBrdf = sampleBRDFLUT(clearcoatNdotV, clearcoatRoughness);
-		ambientLight +=
-			clearcoatPrefiltered *
-			(ccAmbientFresnel * clearcoatBrdf.x + clearcoatBrdf.y) *
-			clearcoat;
+		if (hasPBRFeature(PBR_FEATURE_CLEARCOAT)) {
+			let clearcoatNdotV = max(dot(clearcoatNormal, viewDir), PBR_MIN_NDOTV);
+			let clearcoatReflectionDir = reflectViewDirection(clearcoatNormal, viewDir);
+			let clearcoatPrefiltered = sampleEnvironmentSpecular(
+				clearcoatReflectionDir, clearcoatRoughness, input.worldPosition
+			);
+			let clearcoatBrdf = sampleBRDFLUT(clearcoatNdotV, clearcoatRoughness);
+			ambientLight += clearcoatPrefiltered *
+				(ccAmbientFresnel * clearcoatBrdf.x + clearcoatBrdf.y) * clearcoat;
+		}
 	} else {
 		ambientLight +=
 			specularAmbientRadiance *

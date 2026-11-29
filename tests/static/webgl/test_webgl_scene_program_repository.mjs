@@ -20,10 +20,10 @@ async function testTransmissionRuntimeReferencesMatchVariantResources() {
 	for (const output of ["single", "mrt"]) {
 		const fallback = createWebGLShaderMaterialFallbackVariant(output);
 		for (const model of ["full", "pbr"]) {
-			for (const transmission of [false, true]) {
+			for (const [transmission, volume] of [[false, false], [true, false], [true, true]]) {
 				const variant = {
 					...fallback,
-					material: { ...fallback.material, model, transmission },
+					material: { ...fallback.material, model, transmission, volume },
 				};
 				const artifact = await ShaderSource.load(webglSceneShader, { specialization: variant });
 				const fragment = artifact.stages.fragment;
@@ -34,15 +34,15 @@ async function testTransmissionRuntimeReferencesMatchVariantResources() {
 				});
 				assert.equal(compiled.hasErrors, false);
 				const label = getWebGLSceneVariantKey(variant);
-				for (const [type, name] of [
-					["sampler2D", "uTransmissionBackgroundMap"],
-					["int", "uHasTransmissionBackgroundMap"],
-					["vec2", "uTransmissionBackgroundInvSize"],
-					["float", "uTransmissionModelScale"],
-					["sampler2D", "uTransmissionDepthMap"],
-					["int", "uHasTransmissionDepthMap"],
+				for (const [type, name, active] of [
+					["sampler2D", "uTransmissionBackgroundMap", transmission],
+					["int", "uHasTransmissionBackgroundMap", transmission],
+					["vec2", "uTransmissionBackgroundInvSize", transmission],
+					["float", "uTransmissionModelScale", volume],
+					["sampler2D", "uTransmissionDepthMap", volume],
+					["int", "uHasTransmissionDepthMap", volume],
 				]) {
-					if (transmission) {
+					if (active) {
 						assert.ok(compiled.code.includes(`uniform ${type} ${name};`),
 							`${label}: active transmission must declare ${name}`);
 					} else {
@@ -51,7 +51,7 @@ async function testTransmissionRuntimeReferencesMatchVariantResources() {
 					}
 				}
 				assert.equal(compiled.code.includes("vec2 traceTransmissionBackground("),
-					transmission, `${label}: tracing must follow transmission resources`);
+					volume, `${label}: tracing requires positive thickness`);
 			}
 		}
 	}

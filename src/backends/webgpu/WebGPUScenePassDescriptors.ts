@@ -4,6 +4,14 @@ export type WebGPUTransparentPipelineMode =
 	| "transmission"
 	| "transmission-capture"
 	| "oit";
+
+/** @internal WebGPU scene draw options shared by capture warmup and recording. */
+export const WEBGPU_TRANSMISSION_CAPTURE_DRAW_OPTIONS = {
+	sceneTargetMode: "mrt",
+	transparentPipelineMode: "transmission-capture",
+	sampleCount: 1,
+} as const;
+
 export type WebGPUScenePipelineDrawMode =
 	| "default"
 	| "early-z-color"

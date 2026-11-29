@@ -424,7 +424,6 @@ const PBR_MATERIAL_UNIFORM_PACKER = createStructuredBufferPacker<
 		),
 		packVec4("attenuationColor", (input) => input.attenuationColor),
 		packVec4("anisotropyParams", (input) => input.anisotropyParams),
-		packVec4("pbrMasks", (input) => input.pbrMasks),
 	],
 });
 

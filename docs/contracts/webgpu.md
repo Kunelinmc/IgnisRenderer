@@ -243,6 +243,10 @@ packing.
   retained feature analysis, resource demands, device capability policy, and
   sample-count resolution. Warmup must resolve this configuration without
   allocating frame targets or recording a normal frame.
+- When the effective single-sample configuration requires transmission targets,
+  scene warmup must prepare the transmission-capture pipeline for each
+  transmission packet identified by frame transparency analysis. It must use
+  the same draw options as transmission capture during frame execution.
 - Warmup include flags must select which work is warmed without changing the
   frame's target routing or effective sample count. A color-only post-process
   demand, such as bloom without G-buffer consumers, must warm color-only scene
@@ -657,8 +661,9 @@ packing.
 - Scene color, G-buffer, and reflection draws must use the model bind-group and
   pipeline layouts of their shading family. Their pipeline, shader-module,
   warmup, and binding cache identity must include the resolved shading family.
-  WebGPU-private PBR feature and texture flags must remain runtime uniform
-  data and must not enter pipeline identity.
+  Built-in PBR color and transmission-capture pipelines must share a shader
+  module and specialize the fragment stage at pipeline creation. Warmup and
+  drawing must select the same pipeline for the same active effects and maps.
 - Built-in Early-Z draws must use one family-independent pipeline layout with
   camera bindings in group `0`, object and current-position deformation
   bindings in group `1`, and alpha-mask material bindings in group `2`.
@@ -840,17 +845,22 @@ packing.
   and every active raster G-buffer attachment to canonical empty values inside
   dirty rectangles, preserving pixels outside them. Color clearing must precede
   depth clearing, Early-Z, and scene geometry recording.
-- Built-in PBR draws, including generic materials using PBR shading, must upload
-  WebGPU-private feature and texture flags in `pbrMasks`, derived from
-  `resolvePBRMaterialFeatures`. These flags must not participate in shader-module
-  or render-pipeline cache keys.
+- Built-in PBR draws, including generic materials using PBR shading, must derive
+  the `PBR_FEATURE_MASK` fragment pipeline constant from lobe and volume flags.
+  The `PBR_TEXTURE_MASK` constant must encode only the effective texture flags.
+  Both must use `resolvePBRMaterialFeatures`.
 - The WebGPU shader manifest must declare built-in WGSL asset composition and
   directive-profile inputs without specializing source on material feature flags.
-- Built-in PBR shaders must use uniform `if` control flow to sample textures only
+- Built-in PBR shaders must use compile-time feature guards to sample textures only
   when their texture-presence bits are set. Extension samples must also require
   an active parent feature. `select` must not guard a texture operation.
 - Missing samples must resolve to the neutral values of device-lifetime fallback
-  textures. Fixed layouts and fallback bindings must remain available when shader
+  textures. Built-in PBR draws must bind neutral fallbacks for inactive maps
+  without resolving or uploading the authored textures. Numeric factors within
+  an active effect must remain uniforms.
+  Inactive effects must compile with neutral factors. The native pipeline cache
+  must distinguish different override values, and reuse equal values across
+  materials. Fixed layouts and fallback bindings must remain available when shader
   control flow skips a sample.
 - Clustered-light gather culling and overflow resolution must dispatch across
   `tilesX`, `tilesY`, and `zSlices`, deriving row-major cluster indices from the
@@ -1144,11 +1154,8 @@ the history owner; aborted frames and secondary captures must not advance
 main-view history.
 Post-process enablement must remain owned by the post-process runtime.
 
-PBR material packing must consume the named semantics returned by
-`resolvePBRMaterialFeatures`. `pbrMasks` and the matching WGSL constants are
-private WebGPU shader ABI encodings; they must be constructed by WebGPU from
-those semantics and must not depend on material-owned bit assignments.
-Generic PBR materials must use the same semantic resolution as `PBRMaterial`.
+`PBRMaterialUniforms` must contain eight `vec4<f32>` values (128 bytes).
+WebGPU must encode the named feature flags as private pipeline constants.
 
 Scene material packing must use these `group(1)` uniform bindings:
 

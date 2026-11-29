@@ -288,7 +288,6 @@ export interface WebGPUPBRMaterialUniformData {
 	sheenColorClearcoatNormalScale: Vec4Tuple;
 	attenuationColor: Vec4Tuple;
 	anisotropyParams: Vec4Tuple;
-	pbrMasks: Vec4Tuple;
 }
 
 export interface WebGPUPhongMaterialUniformData {
@@ -305,10 +304,16 @@ interface WebGPUMaterialUniformDataBase {
 	warnings: WebGPUWarning[];
 }
 
+export type WebGPUPBRPipelineConstants = {
+	readonly PBR_FEATURE_MASK: number;
+	readonly PBR_TEXTURE_MASK: number;
+};
+
 export type WebGPUMaterialUniformData =
 	| (WebGPUMaterialUniformDataBase & {
 			shadingFamily: "pbr";
 			lighting: WebGPUPBRMaterialUniformData;
+			pbrConstants: WebGPUPBRPipelineConstants;
 	  })
 	| (WebGPUMaterialUniformDataBase & {
 			shadingFamily: "phong";

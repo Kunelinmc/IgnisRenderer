@@ -347,7 +347,6 @@ export const WEBGPU_PBR_MATERIAL_UNIFORM_LAYOUT = new StructuredBufferLayout(
 		{ name: "sheenColorClearcoatNormalScale", type: VEC4_F32 },
 		{ name: "attenuationColor", type: VEC4_F32 },
 		{ name: "anisotropyParams", type: VEC4_F32 },
-		{ name: "pbrMasks", type: VEC4_U32 },
 	]),
 	"uniform"
 );

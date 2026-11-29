@@ -101,6 +101,21 @@ function testResolvedFeatures() {
 	assert.equal(resolve(material).anisotropy, false);
 	material.map = null;
 	assert.equal(resolve(material).textures.baseColorMap, false);
+	material.transmissionFactor = 1;
+	material.thicknessMap = texture;
+	const thin = resolve(material);
+	assert.equal(thin.volume, false);
+	assert.equal(thin.textures.thicknessMap, true);
+	assert.equal(thin.activeTextures.thicknessMap, false);
+	material.thicknessFactor = 0.2;
+	const volume = resolve(material);
+	assert.equal(volume.volume, true);
+	assert.equal(volume.activeTextures.thicknessMap, true);
+	material.thicknessFactor = 0.8;
+	assert.strictEqual(resolve(material), volume);
+	material.transmissionFactor = 0;
+	assert.equal(resolve(material).activeTextures.thicknessMap, false);
+
 	const allMaps = new PBRMaterial();
 	const mapProperties = [
 		"map", "metallicRoughnessMap", "normalMap", "emissiveMap", "occlusionMap",
@@ -112,7 +127,7 @@ function testResolvedFeatures() {
 	assert.ok(Object.values(resolve(allMaps).textures).every(Boolean));
 	Object.assign(allMaps, {
 		clearcoat: 1, sheenColorFactor: { r: 255, g: 0, b: 0 },
-		transmissionFactor: 1, iridescenceFactor: 1, anisotropyStrength: 1,
+		transmissionFactor: 1, thicknessFactor: 1, iridescenceFactor: 1, anisotropyStrength: 1,
 	});
 	assert.ok(Object.values(resolve(allMaps).activeTextures).every(Boolean));
 	for (const property of mapProperties) allMaps[property] = null;

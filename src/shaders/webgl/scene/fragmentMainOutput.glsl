@@ -8,7 +8,7 @@ vec2 encodeNormalForGBuffer(vec3 normal) {
 	return encoded * 0.5 + 0.5;
 }
 
-#if WEBGL_MATERIAL_TRANSMISSION
+#if WEBGL_MATERIAL_TRANSMISSION && WEBGL_MATERIAL_VOLUME
 vec2 traceTransmissionBackground(
 	vec2 startUv,
 	vec2 rayUvOffset,
@@ -87,8 +87,13 @@ void main() {
 	float roughness = clamp(uPBR.x, 0.04, 1.0);
 	float metalness = clamp(uPBR.y, 0.0, 1.0);
 	float reflectance = clamp(uPBR.z, 0.0, 1.0);
+#if WEBGL_MATERIAL_SPECULAR || WEBGL_MATERIAL_MODEL_FULL
 	float specularFactor = clamp(uSpecular.a, 0.0, 1.0);
 	vec3 specularColor = clamp(uSpecular.rgb, vec3(0.0), vec3(1.0));
+#else
+	float specularFactor = 1.0;
+	vec3 specularColor = vec3(1.0);
+#endif
 #if WEBGL_MATERIAL_SPECULAR_MAP
 	if (uHasSpecularMap == 1) {
 		vec2 specularUv = resolveMappedUV(
@@ -291,7 +296,7 @@ void main() {
 #endif
 #endif
 	float resolvedThickness = 0.0;
-#if WEBGL_MATERIAL_TRANSMISSION
+#if WEBGL_MATERIAL_TRANSMISSION && WEBGL_MATERIAL_VOLUME
 	resolvedThickness = max(uTransmissionVolume.y, 0.0);
 #if WEBGL_MATERIAL_THICKNESS_MAP
 	if (uHasThicknessMap == 1) {
@@ -481,6 +486,7 @@ void main() {
 			dot(refractedDirection, refractedDirection) <= EPSILON;
 		bool rayHit = resolvedThickness <= EPSILON;
 		vec2 refractedUv = screenUv;
+#if WEBGL_MATERIAL_VOLUME
 		if (!totalInternalReflection && resolvedThickness > EPSILON &&
 			uHasTransmissionDepthMap == 1) {
 			float projectedZ = max(abs(refractedDirection.z), 0.1);
@@ -495,6 +501,7 @@ void main() {
 				rayHit
 			);
 		}
+#endif
 		float mipLevel = roughness * 8.0;
 		if (!totalInternalReflection && rayHit) {
 			vec3 currentBackground = textureLod(

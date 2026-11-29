@@ -420,7 +420,9 @@ This document defines the current WebGL backend lifecycle, frame graph, resource
 - Built-in PBR scene variants and their exact sampler layouts must be derived
   from the named flags returned by `resolvePBRMaterialFeatures`. Effective
   texture flags must control sampler pruning, including extension maps
-  annihilated by a zero resolved factor. WebGL snapshots must not retain or
+  annihilated by a zero resolved factor. Exact PBR variants must use the shared
+  `specular` and `volume` flags for specular customization and volume thickness.
+  WebGL snapshots must not retain or
   interpret material feature or texture masks.
 - The full compatibility scene specialization must remain available to
   explicit `ShaderSource` callers; semantic feature pruning applies to exact built-in material

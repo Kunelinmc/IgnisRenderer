@@ -1,3 +1,5 @@
+import type { PBRMaterialEffects } from "../../materials/PBRMaterial";
+
 /**
  * @internal WebGL built-in scene shader output target encoded into source and
  * program cache keys.
@@ -32,7 +34,7 @@ export interface WebGLSceneFeatureVariant {
 /**
  * @internal Built-in material feature bits that prune WebGL scene shader code.
  */
-export interface WebGLSceneMaterialVariant {
+export interface WebGLSceneMaterialVariant extends PBRMaterialEffects {
 	model: WebGLSceneMaterialModel;
 	baseMap: boolean;
 	metallicRoughnessMap: boolean;
@@ -41,19 +43,14 @@ export interface WebGLSceneMaterialVariant {
 	normalMap: boolean;
 	emissiveMap: boolean;
 	occlusionMap: boolean;
-	clearcoat: boolean;
 	clearcoatMap: boolean;
 	clearcoatRoughnessMap: boolean;
 	clearcoatNormalMap: boolean;
-	sheen: boolean;
 	sheenColorMap: boolean;
 	sheenRoughnessMap: boolean;
-	iridescence: boolean;
 	iridescenceMap: boolean;
 	iridescenceThicknessMap: boolean;
-	anisotropy: boolean;
 	anisotropyMap: boolean;
-	transmission: boolean;
 	transmissionMap: boolean;
 	thicknessMap: boolean;
 	alphaMask: boolean;
@@ -99,6 +96,7 @@ export const WEBGL_FULL_SCENE_VARIANT: WebGLSceneVariantDescriptor = {
 		model: "full",
 		baseMap: true,
 		metallicRoughnessMap: true,
+		specular: true,
 		specularMap: true,
 		specularColorMap: true,
 		normalMap: true,
@@ -117,6 +115,7 @@ export const WEBGL_FULL_SCENE_VARIANT: WebGLSceneVariantDescriptor = {
 		anisotropy: true,
 		anisotropyMap: true,
 		transmission: true,
+		volume: true,
 		transmissionMap: true,
 		thicknessMap: true,
 		alphaMask: true,
@@ -177,6 +176,7 @@ export function normalizeWebGLSceneVariantDescriptor(
 			baseMap: variant.material.baseMap === true,
 			metallicRoughnessMap:
 				variant.material.metallicRoughnessMap === true,
+			specular: variant.material.specular !== false,
 			specularMap: variant.material.specularMap === true,
 			specularColorMap: variant.material.specularColorMap === true,
 			normalMap: variant.material.normalMap === true,
@@ -197,6 +197,7 @@ export function normalizeWebGLSceneVariantDescriptor(
 			anisotropy: variant.material.anisotropy === true,
 			anisotropyMap: variant.material.anisotropyMap === true,
 			transmission: variant.material.transmission === true,
+			volume: variant.material.volume !== false,
 			transmissionMap: variant.material.transmissionMap === true,
 			thicknessMap: variant.material.thicknessMap === true,
 			alphaMask: variant.material.alphaMask === true,
@@ -235,6 +236,7 @@ export function getWebGLSceneVariantKey(
 		`mat:${material.model}`,
 		`base:${bit(material.baseMap)}`,
 		`mr:${bit(material.metallicRoughnessMap)}`,
+		`spec:${bit(material.specular)}`,
 		`spm:${bit(material.specularMap)}`,
 		`spcm:${bit(material.specularColorMap)}`,
 		`norm:${bit(material.normalMap)}`,
@@ -253,6 +255,7 @@ export function getWebGLSceneVariantKey(
 		`ani:${bit(material.anisotropy)}`,
 		`anim:${bit(material.anisotropyMap)}`,
 		`trans:${bit(material.transmission)}`,
+		`vol:${bit(material.volume)}`,
 		`transm:${bit(material.transmissionMap)}`,
 		`thickm:${bit(material.thicknessMap)}`,
 		`mask:${bit(material.alphaMask)}`,

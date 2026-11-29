@@ -16,7 +16,10 @@ import type {
 	WebGPUParticleBillboardRenderer,
 	WebGPUSceneResourceProvider,
 } from "../WebGPUResourceContracts";
-import type { WebGPUSceneTargetMode } from "../WebGPUScenePassDescriptors";
+import {
+	WEBGPU_TRANSMISSION_CAPTURE_DRAW_OPTIONS,
+	type WebGPUSceneTargetMode,
+} from "../WebGPUScenePassDescriptors";
 import type { WebGPUFrameTargets } from "../WebGPUFrameTargetContracts";
 import type { WebGPUFrameHost } from "./WebGPUFrameHost";
 import { TextureFormat } from "../../../core/TextureFormat";
@@ -573,11 +576,7 @@ export class WebGPUScenePassRecorder {
 			resources: this._sceneResources,
 			frameResources,
 			packets,
-			resolveDrawOptions: () => ({
-				sceneTargetMode: "mrt",
-				transparentPipelineMode: "transmission-capture",
-				sampleCount: 1,
-			}),
+			resolveDrawOptions: () => WEBGPU_TRANSMISSION_CAPTURE_DRAW_OPTIONS,
 		});
 		encoder.endRenderPass();
 		return true;

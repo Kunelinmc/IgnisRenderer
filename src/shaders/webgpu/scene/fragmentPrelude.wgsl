@@ -24,7 +24,7 @@ fn shadeSceneWithOptions(
 	if (
 		!isWireframe &&
 		(shadingMode != SHADING_PBR ||
-			hasPBRTexture(material, PBR_TEXTURE_BASE_COLOR_MAP))
+			hasPBRTexture(PBR_TEXTURE_BASE_COLOR_MAP))
 	) {
 		baseSample = sampleColorTexture(
 			baseColorTexture,
@@ -62,7 +62,7 @@ fn shadeSceneWithOptions(
 	var emissiveSample = vec4<f32>(1.0);
 	if (
 		shadingMode != SHADING_PBR ||
-		hasPBRTexture(material, PBR_TEXTURE_EMISSIVE_MAP)
+		hasPBRTexture(PBR_TEXTURE_EMISSIVE_MAP)
 	) {
 		emissiveSample = sampleColorTexture(
 			emissiveTexture,

@@ -47,7 +47,7 @@ export function createWebGLSceneSamplerLayout(
 		add("uTransmissionMap", material.transmissionMap);
 		add("uThicknessMap", material.thicknessMap);
 		add("uTransmissionBackgroundMap", material.transmission);
-		add("uTransmissionDepthMap", material.transmission);
+		add("uTransmissionDepthMap", material.transmission && material.volume !== false);
 		add("uIridescenceMap", material.iridescenceMap);
 		add("uIridescenceThicknessMap", material.iridescenceThicknessMap);
 		add("uAnisotropyMap", material.anisotropyMap);

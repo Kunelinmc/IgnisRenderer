@@ -69,6 +69,7 @@ interface WebGPUSceneProgram {
 	fragmentModule: IShaderModule;
 	vertexEntryPoint: string;
 	fragmentEntryPoint: string;
+	fragmentConstants?: WebGPUMaterialPipelineState["pbrConstants"];
 	fragmentTargetMode: "single" | "mrt" | null;
 }
 
@@ -197,8 +198,11 @@ export class WebGPUScenePipelineResources implements WebGPUDrawPipelineProvider 
 			request.sampleCount,
 		);
 		const depthFormat = this._resolveSceneDepthFormat(pass.sceneTargetMode);
+		const constants = materialState.pbrConstants;
+		const variant = constants
+			? `|pbr:${constants.PBR_FEATURE_MASK}:${constants.PBR_TEXTURE_MASK}` : "";
 		const cacheKey =
-			`${materialState.pipelineKey}|${pass.pipelineKeyPart}|` +
+			`${materialState.pipelineKey}${variant}|${pass.pipelineKeyPart}|` +
 			`${materialState.shaderCacheKey}|topology:${topology}|` +
 			`layout:${geometryLayout.layoutKey}|depth:${depthFormat}|msaa:${sampleCount}`;
 		const cached = this._pipelineCache.get(cacheKey);
@@ -272,6 +276,7 @@ export class WebGPUScenePipelineResources implements WebGPUDrawPipelineProvider 
 			fragment: {
 				module: sceneProgram.fragmentModule,
 				entryPoint: sceneProgram.fragmentEntryPoint,
+				constants: sceneProgram.fragmentConstants,
 				targets: fragmentTargets as any,
 			},
 			primitive: {
@@ -543,6 +548,7 @@ export class WebGPUScenePipelineResources implements WebGPUDrawPipelineProvider 
 			fragmentModule: shaderModule,
 			vertexEntryPoint: "vsMain",
 			fragmentEntryPoint: resolveBuiltinFragmentEntryPoint(descriptor, pipelineState.shadingFamily),
+			fragmentConstants: pipelineState.pbrConstants,
 			fragmentTargetMode: null,
 		};
 	}

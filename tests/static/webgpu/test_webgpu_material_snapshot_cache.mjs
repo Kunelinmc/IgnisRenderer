@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 
+import { Texture } from "../../../src/core/Texture.ts";
+import { ShadingModel } from "../../../src/materials/Material.ts";
 import { PBRMaterial } from "../../../src/materials/PBRMaterial.ts";
 import { ShaderMaterial } from "../../../src/materials/ShaderMaterial.ts";
 import { WebGPUDrawResourceCache } from "../../../src/backends/webgpu/WebGPUDrawResourceCache.ts";
@@ -97,5 +99,52 @@ custom.setUniform("time", 2);
 assert.notEqual(await refreshCache.resolveMaterial(custom, false), customFirst,
 	"custom uniforms still observe edits within the same frame");
 refreshCache.destroy();
+
+async function testInactivePBRMapsUseFallbackResources() {
+	const thicknessMap = new Texture({ width: 1, height: 1, data: new Uint8ClampedArray(4) });
+	const clearcoatNormalMap = new Texture({ width: 2, height: 1, data: new Uint8ClampedArray(8) });
+	const material = new PBRMaterial({
+		transmissionFactor: 1, thicknessMap, clearcoatNormalMap,
+	});
+	const uploads = [];
+	const samplerMaps = [];
+	const cache = new WebGPUDrawResourceCache({}, {}, {}, {
+		async getTextureForSlotAsync(map, slot) {
+			if (map) uploads.push(map);
+			return { map, slot };
+		},
+		getSamplerForTexture(map) {
+			if (map) samplerMaps.push(map);
+			return { map };
+		},
+	});
+	try {
+		const thin = await cache.resolveMaterial(material, false);
+		assert.deepEqual(uploads, []);
+		assert.deepEqual(samplerMaps, []);
+		assert.equal(thin.textures[WEBGPU_TEXTURE_SLOT.THICKNESS].map, null);
+		assert.equal(thin.textures[WEBGPU_TEXTURE_SLOT.CLEARCOAT_NORMAL].map, null);
+
+		material.thicknessFactor = 0.5;
+		material.clearcoat = 1;
+		cache.beginFrame();
+		await cache.resolveMaterial(material, false);
+		assert.deepEqual(uploads, [clearcoatNormalMap, thicknessMap]);
+		assert.deepEqual(samplerMaps, uploads);
+
+		const custom = new ShaderMaterial({
+			shading: ShadingModel.PBR,
+			textureBindings: [{
+				name: "customMap", texture: thicknessMap, slot: WEBGPU_TEXTURE_SLOT.THICKNESS,
+			}],
+		});
+		const customSnapshot = await cache.resolveMaterial(custom, false);
+		assert.equal(customSnapshot.textures[WEBGPU_TEXTURE_SLOT.THICKNESS].map, thicknessMap);
+	} finally {
+		cache.destroy();
+	}
+}
+
+await testInactivePBRMapsUseFallbackResources();
 
 console.log("WebGPU material snapshot cache tests passed");

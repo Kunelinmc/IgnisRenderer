@@ -62,11 +62,13 @@ export function createWebGLShaderMaterialFallbackVariant(
 		},
 		material: {
 			...full.material,
+			specular: false,
 			clearcoat: false,
 			sheen: false,
 			iridescence: false,
 			anisotropy: false,
 			transmission: false,
+			volume: false,
 			baseMap: false,
 			metallicRoughnessMap: false,
 			specularMap: false,
@@ -260,6 +262,7 @@ export function resolveWebGLSceneMaterialVariant(
 		: !!state.common.baseMap.texture,
 		metallicRoughnessMap: isPBR &&
 			(textures?.metallicRoughnessMap ?? false),
+		specular: features?.specular ?? false,
 		specularMap: textures?.specularMap ?? false,
 		specularColorMap: textures?.specularColorMap ?? false,
 		normalMap: isPBR &&
@@ -283,6 +286,7 @@ export function resolveWebGLSceneMaterialVariant(
 		anisotropy: features?.anisotropy ?? false,
 		anisotropyMap: textures?.anisotropyMap ?? false,
 		transmission: features?.transmission ?? false,
+		volume: features?.volume ?? false,
 		transmissionMap: textures?.transmissionMap ?? false,
 		thicknessMap: textures?.thicknessMap ?? false,
 		alphaMask: material.alphaMode === AlphaMode.Mask,

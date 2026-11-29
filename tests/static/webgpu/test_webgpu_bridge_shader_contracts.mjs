@@ -312,7 +312,7 @@ function testMaterialAdaptation() {
 	assert.ok(Math.abs(pbrData.lighting.surfaceParams0[1] - 0.75) < 1e-6);
 	assert.ok(Math.abs(pbrData.lighting.surfaceParams0[2] - 0.6) < 1e-6);
 	assert.equal(pbrData.common.textureSlots.length, WEBGPU_TEXTURE_SLOT_COUNT);
-	assert.deepEqual(pbrData.lighting.pbrMasks, [0, 0, 0, 0]);
+	assert.deepEqual(pbrData.pbrConstants, { PBR_FEATURE_MASK: 0, PBR_TEXTURE_MASK: 0 });
 	pbr.albedoMapUV = 2;
 	pbr.normalMapUV = 3;
 	const pbrUVData = createWebGPUMaterialUniformData(pbr);
@@ -343,15 +343,9 @@ function testMaterialAdaptation() {
 		pbrAnisotropyData.common.textureSlots[WEBGPU_TEXTURE_SLOT.ANISOTROPY].map,
 		pbr.anisotropyMap
 	);
-	assert.equal(
-		pbrAnisotropyData.lighting.pbrMasks[0],
-		1 << 8
-	);
-	assert.equal(
-		pbrAnisotropyData.lighting.pbrMasks[1],
-		1 << 16
-	);
-	assert.equal(pbrAnisotropyData.pipelineKey, pbrData.pipelineKey);
+	assert.deepEqual(pbrAnisotropyData.pbrConstants, {
+		PBR_FEATURE_MASK: 1 << 8, PBR_TEXTURE_MASK: 1 << 16,
+	});
 
 	const genericPBR = new Material({
 		shading: ShadingModel.PBR,
@@ -362,20 +356,20 @@ function testMaterialAdaptation() {
 		}),
 	});
 	const genericPBRData = createWebGPUMaterialUniformData(genericPBR);
-	assert.deepEqual(genericPBRData.lighting.pbrMasks, [1, 1, 0, 0]);
+	assert.deepEqual(genericPBRData.pbrConstants, { PBR_FEATURE_MASK: 0, PBR_TEXTURE_MASK: 1 });
 	genericPBR.clearcoatMap = genericPBR.map;
 	genericPBR.clearcoat = 0;
-	let genericFeatures = createWebGPUMaterialUniformData(genericPBR).lighting.pbrMasks;
-	assert.equal(genericFeatures[0] & (1 << 5), 0);
-	assert.notEqual(genericFeatures[1] & (1 << 7), 0);
+	const inactive = createWebGPUMaterialUniformData(genericPBR);
+	assert.deepEqual(inactive.pbrConstants, genericPBRData.pbrConstants,
+		"a map on an inactive extension must not select a new pipeline");
 	genericPBR.clearcoat = 1;
-	genericFeatures = createWebGPUMaterialUniformData(genericPBR).lighting.pbrMasks;
-	assert.notEqual(genericFeatures[0] & (1 << 5), 0);
+	const coated = createWebGPUMaterialUniformData(genericPBR).pbrConstants;
+	assert.deepEqual(coated, { PBR_FEATURE_MASK: 1 << 5, PBR_TEXTURE_MASK: 1 | (1 << 7) });
 	const pbrEquivalent = new PBRMaterial({
 		map: genericPBR.map, clearcoatMap: genericPBR.map, clearcoat: 1,
 	});
 	assert.deepEqual(
-		genericFeatures, createWebGPUMaterialUniformData(pbrEquivalent).lighting.pbrMasks,
+		coated, createWebGPUMaterialUniformData(pbrEquivalent).pbrConstants,
 		"generic PBR and PBRMaterial must encode the same semantics",
 	);
 
@@ -390,11 +384,12 @@ function testMaterialAdaptation() {
 		"clearcoatNormalMap", "sheenColorMap", "sheenRoughnessMap", "transmissionMap",
 		"thicknessMap", "iridescenceMap", "iridescenceThicknessMap", "anisotropyMap",
 	]) allFeatures[property] = genericPBR.map;
-	// Validate the backend-private WGSL ABI independently of material encodings.
-	assert.deepEqual(
-		createWebGPUMaterialUniformData(allFeatures).lighting.pbrMasks,
-		[(1 << 10) - 1, (1 << 17) - 1, 0, 0],
-	);
+	const thin = createWebGPUMaterialUniformData(allFeatures).pbrConstants;
+	assert.equal(thin.PBR_TEXTURE_MASK & (1 << 13), 0);
+	allFeatures.thicknessFactor = 0.2;
+	const volume = createWebGPUMaterialUniformData(allFeatures).pbrConstants;
+	assert.equal(volume.PBR_FEATURE_MASK, 0x7f0);
+	assert.equal(volume.PBR_TEXTURE_MASK, (1 << 17) - 1);
 
 	const phong = new PhongMaterial({
 		diffuse: { r: 128, g: 128, b: 128 },
@@ -1009,15 +1004,14 @@ async function testWebGPUShaderConstantTokenInjection() {
 			`textureTransformB: array<vec4<f32>, ${WEBGPU_TEXTURE_SLOT_COUNT}>`
 		)
 	);
-	assert.ok(WEBGPU_SCENE_SHADER.includes("pbrMasks: vec4<u32>"));
 	assert.ok(
 		WEBGPU_SCENE_SHADER.includes(
-			"if (hasPBRTexture(material, PBR_TEXTURE_METALLIC_ROUGHNESS_MAP))"
+			"if (hasPBRTexture(PBR_TEXTURE_METALLIC_ROUGHNESS_MAP))"
 		)
 	);
 	assert.ok(
 		WEBGPU_SCENE_SHADER.includes(
-			"hasPBRFeature(material, PBR_FEATURE_TRANSMISSION)"
+			"hasPBRFeature(PBR_FEATURE_TRANSMISSION)"
 		)
 	);
 	assert.ok(

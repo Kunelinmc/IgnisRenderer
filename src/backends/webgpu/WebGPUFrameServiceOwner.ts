@@ -80,6 +80,7 @@ export interface WebGPUFrameServiceWarmupRuntimeOptions {
 	readonly enableEarlyZPrepass: boolean;
 	readonly sampleCount: number;
 	readonly sceneTargetMode?: WebGPUSceneTargetMode;
+	readonly transmissionCapturePackets?: readonly DrawPacket[];
 }
 
 type WebGPUFrameServicePreparedResources = WebGPUPreparedFrameResourcesContract & {
@@ -285,6 +286,7 @@ export class WebGPUFrameServiceOwner {
 					sceneTargetMode: mainSceneTargetMode,
 					sampleCount: runtimeOptions.sampleCount,
 					enableEarlyZPrepass: runtimeOptions.enableEarlyZPrepass,
+					transmissionCapturePackets: runtimeOptions.transmissionCapturePackets,
 					yieldIfNeeded: () => yieldController.yieldIfNeeded(),
 				}));
 			}

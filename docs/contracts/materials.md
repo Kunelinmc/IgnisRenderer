@@ -190,6 +190,10 @@ const texture = new Texture({
   that epsilon. This flag must not represent the base PBR Fresnel lobe.
 - Clearcoat, sheen, iridescence, anisotropy, and transmission must be active
   only when their clamped lobe multiplier exceeds `0.000001`.
+- `volume` must be active only when `transmission` is active and `thicknessFactor`
+  is positive. `activeTextures.thicknessMap` must require both `volume` and an
+  authored thickness map. WebGL and WebGPU must use the same resolved flags
+  for material specialization during warmup and drawing.
 - Generic materials using PBR shading must use the same resolver and neutral
   defaults as `PBRMaterial`. The legacy `specularColorFactor` alias may supply
   the specular color when `specularColor` is absent.

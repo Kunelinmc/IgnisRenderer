@@ -20,7 +20,10 @@ import { WebGPUReflectionFrameModule } from "./WebGPUReflectionFrameModule";
 import { WebGPUSceneFrameModule } from "./WebGPUSceneFrameModule";
 import { WebGPUScenePassRecorder } from "./WebGPUScenePassRecorder";
 import { WebGPUShadowFrameModule } from "./WebGPUShadowFrameModule";
-import { WebGPUTransparencyRuntime } from "./WebGPUTransparencyRuntime";
+import {
+	WEBGPU_TRANSPARENCY_FEATURE_ANALYSIS,
+	WebGPUTransparencyRuntime,
+} from "./WebGPUTransparencyRuntime";
 import { WebGPUVisibilityFrameModule } from "./WebGPUVisibilityFrameModule";
 import type { WebGPUShadowRenderProvider } from "../WebGPUResourceContracts";
 import type { FrameContext } from "../../../pipeline/types";
@@ -199,6 +202,13 @@ export function createWebGPUFrameRuntimeComposition(options: {
 				supportsInFrameTextureCopy: true,
 			});
 			const effectiveSampleCount = configuration.samplePlan.sampleCount;
+			const transmissionCaptureOptions =
+				effectiveSampleCount === 1 && configuration.targetRequirements?.needsTransmissionTargets
+					? {
+						transmissionCapturePackets:
+							analysisMessages.get(WEBGPU_TRANSPARENCY_FEATURE_ANALYSIS).transmissionPackets,
+					}
+					: undefined;
 			const reportPhase = (phase: WarmupPhaseCounters): void => {
 				addWarmupPhase(report, phase);
 				warmupOptions.onProgress?.({
@@ -223,6 +233,7 @@ export function createWebGPUFrameRuntimeComposition(options: {
 						enableEarlyZPrepass: host.enableEarlyZPrepass,
 						sampleCount: effectiveSampleCount,
 						sceneTargetMode: configuration.sceneTargetMode,
+						...transmissionCaptureOptions,
 					},
 				);
 				for (const phase of resourcePhases) reportPhase(phase);

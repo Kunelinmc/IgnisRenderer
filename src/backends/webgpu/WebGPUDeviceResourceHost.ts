@@ -18,6 +18,11 @@ import type { WebGPUShaderRuntimeView } from "./WebGPUMaterialPipelineResolver";
 import type { WebGPUBindingGroupDesc } from "./WebGPUBindingGroupCache";
 import type { WebGPUResourceManager } from "./WebGPUResourceManager";
 
+/** @internal WebGPU device pipeline descriptor. Applications use materials through `Renderer`. */
+export type WebGPURenderPipelineDesc = PipelineDesc & {
+	fragment?: NonNullable<PipelineDesc["fragment"]> & { constants?: Record<string, number> };
+};
+
 /**
  * Narrow device-scoped capability consumed by WebGPU resource owners.
  *
@@ -40,7 +45,7 @@ export interface WebGPUDeviceResourceHost {
 	createTexture(desc: TextureDesc): IRenderTexture;
 	createSampler(desc: SamplerDesc): ISampler;
 	createShaderModule(desc: ShaderModuleDesc): Promise<IShaderModule>;
-	createPipeline(desc: PipelineDesc): Promise<IRenderPipeline>;
+	createPipeline(desc: WebGPURenderPipelineDesc): Promise<IRenderPipeline>;
 	createComputePipeline(desc: ComputePipelineDesc): Promise<IComputePipeline>;
 	createBindingGroup(desc: WebGPUBindingGroupDesc): IBindingGroup;
 	createTextureView(

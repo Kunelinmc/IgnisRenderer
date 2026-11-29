@@ -1005,7 +1005,7 @@ async function testFeatureResourceWarmupReportsCompilationFailures() {
 
 async function testFeatureOwnedWarmupCompilesForwardSceneVariants() {
 	const backend = new FakeBackend();
-	const packet = createPacket(createModel([new PBRMaterial()]));
+	const packet = createPacket(createModel([new PBRMaterial({ clearcoat: 0.5 })]));
 	const frame = createFrame(packet);
 	const context = createFrameContextWithFeatures(
 		frame,
@@ -1057,8 +1057,9 @@ async function testFeatureOwnedWarmupCompilesForwardSceneVariants() {
 			pipeline.label?.startsWith("WebGPUSceneEarlyZPipeline_"),
 		));
 		assert.ok(backend.renderPipelines.some((pipeline) =>
-			pipeline.desc.fragment?.entryPoint === "fsMainSinglePBR"),
-		"Warmup must compile the forward scene fragment entry");
+			pipeline.desc.fragment?.entryPoint === "fsMainSinglePBR" &&
+			pipeline.desc.fragment.constants?.PBR_FEATURE_MASK === (1 << 5)),
+		"Warmup must compile the forward variant used by the coated material");
 	} finally {
 		owner.destroy();
 	}
@@ -1117,6 +1118,10 @@ async function testComposedWarmupReusesActualSceneConfiguration() {
 		{ name: "MSAA without postprocess", samples: 4, mode: "color" },
 		{ name: "SSAO", passes: { ssao: { enabled: true } }, mode: "mrt" },
 		{ name: "transmission", transmission: true, mode: "color" },
+		{ name: "refraction", passes: { ssrefraction: { enabled: true } },
+			transmission: true, capture: true, mode: "mrt" },
+		{ name: "refraction with MSAA", passes: { ssrefraction: { enabled: true } },
+			transmission: true, samples: 4, mode: "mrt" },
 		{ name: "occlusion", occlusion: true, mode: "mrt" },
 		{ name: "limited MRT", passes: { ssao: { enabled: true } },
 			maxColorAttachments: 4, samples: 4, effectiveSamples: 1, mode: "single" },
@@ -1136,7 +1141,7 @@ async function testComposedWarmupReusesActualSceneConfiguration() {
 			});
 		if (scenario.transmission) {
 			frame.transparentPackets.push(createPacket(createModel([
-				new PBRMaterial({ transmissionFactor: 1 }),
+				new PBRMaterial({ transmissionFactor: 1, thicknessFactor: 0.5 }),
 			])));
 		}
 		if (scenario.occlusion) {
@@ -1178,6 +1183,14 @@ async function testComposedWarmupReusesActualSceneConfiguration() {
 			assert.equal(report.failed, 0, `${scenario.name}: warmup must succeed`);
 			const warmed = scenePipelines();
 			assert.ok(warmed.length > 0);
+			const capturePipelines = warmed.filter((pipeline) =>
+				pipeline.desc.fragment?.entryPoint === "fsMainTransmissionCapturePBR");
+			assert.equal(capturePipelines.length, scenario.capture ? 1 : 0, scenario.name);
+			if (scenario.capture) {
+				const capture = capturePipelines[0];
+				assert.equal(capture.desc.fragment.constants.PBR_FEATURE_MASK, (1 << 9) | (1 << 10));
+				assert.equal(capture.desc.sampleCount, 1);
+			}
 			await executor.beginFrame(context);
 			const targetState = getFrameGraphDebugState(executor).targetManager;
 			assert.equal(targetState.sceneTargetMode, scenario.mode, scenario.name);
@@ -1186,6 +1199,16 @@ async function testComposedWarmupReusesActualSceneConfiguration() {
 			await executor.executePass(
 				{ stage: "main-opaque", executor: "backend", enabled: true }, context,
 			);
+			if (scenario.capture) {
+				await executor.executePass(
+					{ stage: "main-transparent", executor: "backend", enabled: true }, context,
+				);
+				assert.ok(backend.recordedRenderPasses.some((pass) =>
+					pass.label === "WebGPUTransmissionCapture"));
+				assert.ok(backend.commandEncoders.at(-1).calls.some(([method, pipeline]) =>
+					method === "setPipeline" && pipeline === capturePipelines[0]),
+				"First capture draw must bind the warmed pipeline");
+			}
 			const compiledAfterWarmup = scenePipelines().slice(warmed.length).map((pipeline) => ({
 				entryPoint: pipeline.desc.fragment?.entryPoint,
 				targetCount: pipeline.desc.fragment?.targets.length ?? 0,
@@ -1234,6 +1257,7 @@ async function run() {
 		await testBuiltinDepthUsesOnlyDepthResources();
 		await testDepthPreparationRejectsPolicyChangesDuringCompilation();
 		await testDepthPreparationRejectsCoverageChangesDuringUpload();
+		await testPBRPipelineSpecialization();
 		await testSharedStaticDrawPreparation();
 		await testRetainedPreparationPinsMaterialBindings();
 		await testReleasedScopeDiscardsDrawPreparation();
@@ -1352,6 +1376,31 @@ async function testDepthPreparationRejectsCoverageChangesDuringUpload() {
 		material.opacity = 0;
 		release();
 		assert.equal(await pending, null, "changed alpha coverage must not publish a draw");
+	} finally {
+		owner.destroy();
+	}
+}
+
+async function testPBRPipelineSpecialization() {
+	const material = new PBRMaterial();
+	const { owner, packet, prepared } = createStaticPreparationFixture(material);
+	const draw = async () => {
+		material.refreshRevision();
+		const draws = await owner.getDrawResources(packet, prepared, { sampleCount: 1 });
+		return draws[0].pipeline;
+	};
+	try {
+		const basic = await draw();
+		assert.deepEqual(basic.desc.fragment.constants, { PBR_FEATURE_MASK: 0, PBR_TEXTURE_MASK: 0 });
+		material.clearcoat = 0.5;
+		const coated = await draw();
+		assert.notEqual(coated, basic);
+		assert.equal(coated.desc.fragment.module, basic.desc.fragment.module);
+		assert.equal(coated.desc.fragment.constants.PBR_FEATURE_MASK, 1 << 5);
+		material.clearcoat = 0.8;
+		assert.equal(await draw(), coated, "factor edits reuse the active variant");
+		material.clearcoat = 0;
+		assert.equal(await draw(), basic, "disabling the lobe restores the base pipeline");
 	} finally {
 		owner.destroy();
 	}

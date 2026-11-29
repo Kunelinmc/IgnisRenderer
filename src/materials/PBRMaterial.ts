@@ -436,14 +436,19 @@ export interface PBRMaterialTexturePresence {
 	readonly anisotropyMap: boolean;
 }
 
+/** @internal Material effects selected for GPU specialization. Author them through `PBRMaterial`. */
+export interface PBRMaterialEffects {
+	specular: boolean;
+	clearcoat: boolean;
+	sheen: boolean;
+	iridescence: boolean;
+	anisotropy: boolean;
+	transmission: boolean;
+	volume: boolean;
+}
+
 /** @internal Material-subsystem snapshot; author factors through `PBRMaterial`. */
-export interface ResolvedPBRMaterialFeatures {
-	readonly specular: boolean;
-	readonly clearcoat: boolean;
-	readonly sheen: boolean;
-	readonly iridescence: boolean;
-	readonly anisotropy: boolean;
-	readonly transmission: boolean;
+export interface ResolvedPBRMaterialFeatures extends Readonly<PBRMaterialEffects> {
 	/** Authored references, including maps belonging to inactive lobes. */
 	readonly textures: PBRMaterialTexturePresence;
 	/** Maps that can contribute after lobe and multiplier resolution. */
@@ -488,6 +493,7 @@ export function resolvePBRMaterialFeatures(material: Material): ResolvedPBRMater
 	const iridescence = clamp(input.iridescenceFactor ?? 0, 0, 1) > PBR_FEATURE_EPSILON;
 	const anisotropy = clamp(input.anisotropyStrength ?? 0, 0, 1) > PBR_FEATURE_EPSILON;
 	const transmission = clamp(input.transmissionFactor ?? 0, 0, 1) > PBR_FEATURE_EPSILON;
+	const volume = transmission && (input.thicknessFactor ?? 0) > 0;
 	const specularMaps = specular && specularFactor > PBR_FEATURE_EPSILON &&
 		specularColorMax > PBR_FEATURE_EPSILON;
 	const cached = PBR_FEATURE_SNAPSHOTS.get(material);
@@ -499,6 +505,7 @@ export function resolvePBRMaterialFeatures(material: Material): ResolvedPBRMater
 		cached.iridescence === iridescence &&
 		cached.anisotropy === anisotropy &&
 		cached.transmission === transmission &&
+		cached.volume === volume &&
 		cached.textures.baseColorMap === !!input.map &&
 		cached.textures.metallicRoughnessMap === !!input.metallicRoughnessMap &&
 		cached.textures.normalMap === !!input.normalMap &&
@@ -540,7 +547,7 @@ export function resolvePBRMaterialFeatures(material: Material): ResolvedPBRMater
 		anisotropyMap: !!input.anisotropyMap,
 	};
 	const features: ResolvedPBRMaterialFeatures = {
-		specular, clearcoat, sheen, iridescence, anisotropy, transmission,
+		specular, clearcoat, sheen, iridescence, anisotropy, transmission, volume,
 		textures,
 		activeTextures: {
 			...textures,
@@ -552,7 +559,7 @@ export function resolvePBRMaterialFeatures(material: Material): ResolvedPBRMater
 			sheenColorMap: sheen && textures.sheenColorMap,
 			sheenRoughnessMap: sheen && textures.sheenRoughnessMap,
 			transmissionMap: transmission && textures.transmissionMap,
-			thicknessMap: transmission && textures.thicknessMap,
+			thicknessMap: volume && textures.thicknessMap,
 			iridescenceMap: iridescence && textures.iridescenceMap,
 			iridescenceThicknessMap: iridescence && textures.iridescenceThicknessMap,
 			anisotropyMap: anisotropy && textures.anisotropyMap,

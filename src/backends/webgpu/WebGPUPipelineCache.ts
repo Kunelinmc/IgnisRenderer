@@ -31,6 +31,7 @@ import {
 	hashString64,
 	type WebGPUObjectIdentity,
 } from "./WebGPUObjectIdentity";
+import type { WebGPURenderPipelineDesc } from "./WebGPUDeviceResourceHost";
 
 interface CachedSamplerEntry {
 	key: string;
@@ -315,7 +316,7 @@ export class WebGPUPipelineCache {
 		}
 	}
 
-	public async createPipeline(desc: PipelineDesc): Promise<IRenderPipeline> {
+	public async createPipeline(desc: WebGPURenderPipelineDesc): Promise<IRenderPipeline> {
 		this._host.assertDeviceOperational("create render pipelines");
 		this._resources.getShaderModule(desc.vertex.module);
 		if (desc.fragment) this._resources.getShaderModule(desc.fragment.module);
@@ -702,7 +703,7 @@ export class WebGPUPipelineCache {
 	}
 
 	private _createRenderPipelineDescriptor(
-		desc: PipelineDesc,
+		desc: WebGPURenderPipelineDesc,
 		layout: GPUPipelineLayout | GPUAutoLayoutMode,
 	): GPURenderPipelineDescriptor {
 		const probeFormats = this._getRenderPipelineProbeFormats(desc);
@@ -730,6 +731,7 @@ export class WebGPUPipelineCache {
 				? {
 						module: this._resources.getShaderModule(desc.fragment.module),
 						entryPoint: desc.fragment.entryPoint,
+						constants: desc.fragment.constants,
 						targets: desc.fragment.targets.map((target) => ({
 							format: target.format as GPUTextureFormat,
 							blend: target.blend,
@@ -784,7 +786,7 @@ export class WebGPUPipelineCache {
 	}
 
 	private _getRenderPipelineCacheKey(
-		desc: PipelineDesc,
+		desc: WebGPURenderPipelineDesc,
 		layout: GPUPipelineLayout | GPUAutoLayoutMode,
 	): string {
 		const parts: string[] = [];
@@ -816,6 +818,12 @@ export class WebGPUPipelineCache {
 			const fragmentModule = this._resources.getShaderModule(desc.fragment.module);
 			parts.push(`fs.module:${this._host.objectIdentity.getCacheToken(fragmentModule)}`);
 			parts.push(`fs.entry:${desc.fragment.entryPoint}`);
+			const constants = desc.fragment.constants;
+			if (constants) {
+				for (const name of Object.keys(constants).sort()) {
+					parts.push(`fs.constant:${name}=${constants[name]}`);
+				}
+			}
 			parts.push(`fs.targets:${desc.fragment.targets.length}`);
 			for (let i = 0; i < desc.fragment.targets.length; i++) {
 				const target = desc.fragment.targets[i];
