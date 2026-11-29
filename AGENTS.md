@@ -7,6 +7,8 @@ reference documents when a task touches the relevant subsystem.
 ## Repository Scope
 
 - IgnisRenderer is a high-performance 3D rendering engine built in TypeScript.
+- `src/index.ts` is the public entrypoint for the rendering engine API.
+  Import the shader build plugins from `ignisrenderer/scripts/shaderFilePlugins.mjs`.
 - Core contracts must stay backend-agnostic in `src/core/`, `src/pipeline/`,
   and `src/postprocess/`.
 - Rendering backends are one-shot renderer runtimes. A backend instance must
@@ -24,9 +26,8 @@ required references. Read them before changing related behavior:
   scene graph indexing, simulation ownership, foundation utilities,
   and workers.
 - `docs/architecture/rendering.md`:
-  frame pipeline stages, coordinate system, matrix conventions, color space,
-  shader layout, vertex attributes, post-processing, and
-  resource/performance constraints.
+  cross-backend frame flow, data conventions, shader ownership, lighting and
+  materials, post-processing, and subsystem placement boundaries.
 - `docs/contracts/renderer.md`: renderer/backend
   lifecycle, frame scheduling, device lifecycle, extension registry, and
   render target contracts.
@@ -37,8 +38,9 @@ required references. Read them before changing related behavior:
   format, approved types, body/footer rules, and examples. Read before
   committing.
 - Relevant subsystem files under `docs/contracts/`, including
-  `docs/contracts/webgpu.md` and `docs/contracts/webgl.md`, when changing
-  backend, warmup, lighting, shadows, materials, or loader behavior.
+  `docs/contracts/rendering.md`, `docs/contracts/webgpu.md`, and
+  `docs/contracts/webgl.md`, when changing rendering, backend, warmup,
+  lighting, shadows, materials, or loader behavior.
 
 ## Build & Test Commands
 
@@ -65,7 +67,8 @@ required references. Read them before changing related behavior:
 
 - Lighting: `bun run test:lighting`, `bun run test:pointspot`,
   `bun run test:sh`
-- Geometry: `bun run test:winding`, `bun run test:sparse`
+- Geometry: `bun run test:winding`
+- Loaders: `bun run test:sparse`
 - Animation: `bun tests/static/animation/test_animation_core.mjs`,
   `bun tests/static/animation/test_animation_state_blendtree.mjs`
 - Physics: `bun tests/static/physics/test_physics_system_bindings.mjs`,
@@ -175,6 +178,10 @@ required references. Read them before changing related behavior:
   by owning subsystems.
 - Ordinary `throw new Error(...)` usage does not require a centralized
   definition.
+- Emit log-only warnings directly through `Logger` where the condition is
+  handled; do not relay logging callbacks through `Renderer` or backend
+  composition. Keep structured diagnostics as subsystem outputs only when used
+  for validation, inspection, or execution decisions.
 - Simulation logic must use seconds. Use the `deltaTimeSeconds` suffix for time
   step variables.
 - Hot paths must avoid avoidable allocation. Use pre-allocated math objects
@@ -186,15 +193,16 @@ required references. Read them before changing related behavior:
 
 - Do not embed shader code as long strings inside TypeScript files. Use separate
   `.wgsl` or `.glsl` files.
-- Shader files must stay organized by backend applicability under
-  `src/shaders/software/`, `src/shaders/webgpu/`, and `src/shaders/webgl/`.
+- Backend shader files must stay organized by backend applicability under
+  `src/shaders/software/`, `src/shaders/webgpu/`, and `src/shaders/webgl/`,
+  with shared shader runtime logic under `src/shaders/runtime/`.
 - Post-processing is a backend-owned `"postprocess"` backend pass. Do not add
   public backend post-process graph registration APIs or hardcode pass kernels
   outside `src/postprocess/passes/`.
 - WebGPU forward scene shading belongs to the WebGPU `main-opaque` pass. Its
   MRT attachments serve post-processing and must not add global renderer
   frame-pass stages for Software or WebGL.
-- `IBLPrefilter` owns CPU, worker, and WebGPU environment specular
+- `IBLPrefilter` owns CPU, worker, WebGPU, and WebGL environment specular
   prefiltering. `Renderer` must not schedule environment IBL bake/update work
   or expose environment IBL update APIs.
 
