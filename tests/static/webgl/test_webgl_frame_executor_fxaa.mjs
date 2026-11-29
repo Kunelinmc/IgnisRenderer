@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
 import {
 	WebGLFrameServiceTestHarness as WebGLFrameExecutor,
 } from "../../helpers/webgl-frame-services.mjs";
@@ -10,7 +12,11 @@ import {
 	ScreenSpaceAmbientOcclusionPass,
 	TemporalAntiAliasingPass,
 	ToneMappingPass,
+	WebGLBloomImplementation,
 } from "../../../src/postprocess/index.ts";
+import { ShaderSource } from "../../../src/shaders/ShaderSource.ts";
+import { WebGLProgramCompiler } from "../../../src/backends/webgl/WebGLProgramCompiler.ts";
+import { createProgramCaptureGL } from "../../helpers/webgl-backend.mjs";
 import {
 	createPostProcessTestImplementations,
 	createResolvedPostProcess,
@@ -349,6 +355,10 @@ function createFrameTargetTestGL(options = {}) {
 function createProgramCompilerStub(resources = {}, calls = []) {
 	const warmupHandles = [];
 	return {
+		createFullscreenSlot(descriptor) {
+			const slot = this.createSlot(descriptor);
+			return { ...slot, tryGetAsync: slot.tryGet, warmupAsync: slot.warmup };
+		},
 		createSlot(descriptor) {
 			const label = descriptor.label;
 			let destroyed = false;
@@ -413,7 +423,7 @@ function captureWarnMessages(run) {
 	return warnings;
 }
 
-function testFXAAPassUsesLatestPostSourceAndRebindsPostTarget() {
+async function testFXAAPassUsesLatestPostSourceAndRebindsPostTarget() {
 	const gl = createFXAATestGL();
 	const executor = new WebGLFrameExecutor(gl);
 	const sceneColor = { id: "scene-color" };
@@ -457,7 +467,7 @@ function testFXAAPassUsesLatestPostSourceAndRebindsPostTarget() {
 		options: frameContext.postProcess.getOptions("fxaa"),
 	};
 	const context = createExecutionContext(executor, request);
-	const result = testImplementations.get(pass, "webgl").execute(
+	const result = await testImplementations.get(pass, "webgl").execute(
 		request,
 		context
 	);
@@ -480,7 +490,7 @@ function testFXAAPassUsesLatestPostSourceAndRebindsPostTarget() {
 	assert.equal(executor._targets._presentSourceTexture, postColor);
 }
 
-function testFXAAPassSkipsWhileProgramPending() {
+async function testFXAAPassSkipsWhileProgramPending() {
 	const gl = createFXAATestGL();
 	const executor = new WebGLFrameExecutor(gl);
 	const sceneColor = { id: "scene-color" };
@@ -520,7 +530,7 @@ function testFXAAPassSkipsWhileProgramPending() {
 		options: frameContext.postProcess.getOptions("fxaa"),
 	};
 	const context = createExecutionContext(executor, request);
-	const result = testImplementations.get(pass, "webgl").execute(request, context);
+	const result = await testImplementations.get(pass, "webgl").execute(request, context);
 	completeExecution(executor, request, result);
 
 	assert.deepEqual(result, { ran: false });
@@ -532,7 +542,7 @@ function testFXAAPassSkipsWhileProgramPending() {
 	);
 }
 
-function testToneMappingPassUsesLatestPostSourceAndRebindsPostTarget() {
+async function testToneMappingPassUsesLatestPostSourceAndRebindsPostTarget() {
 	const gl = createFXAATestGL();
 	const executor = new WebGLFrameExecutor(gl);
 	const sceneColor = { id: "scene-color" };
@@ -573,7 +583,7 @@ function testToneMappingPassUsesLatestPostSourceAndRebindsPostTarget() {
 		passId: "tonemap",
 		options: {},
 	};
-	const result = testImplementations.get(pass, "webgl")
+	const result = await testImplementations.get(pass, "webgl")
 		.execute(request, createExecutionContext(executor, request));
 	assert.deepEqual(result, { ran: true });
 	completeExecution(executor, request, result);
@@ -727,7 +737,7 @@ function testPostProcessPublicationLifecycle() {
 	assert.equal(executor._targets._presentSourceTexture, postColor);
 }
 
-function testGammaPassUsesScreenPostProcessFlow() {
+async function testGammaPassUsesScreenPostProcessFlow() {
 	const gl = createFXAATestGL();
 	const executor = new WebGLFrameExecutor(gl);
 	const sceneColor = { id: "scene-color" };
@@ -769,7 +779,7 @@ function testGammaPassUsesScreenPostProcessFlow() {
 		implementation: testImplementations.get(pass, "webgl"),
 	};
 	const context = createExecutionContext(executor, request);
-	const result = testImplementations.get(pass, "webgl").execute(request, context);
+	const result = await testImplementations.get(pass, "webgl").execute(request, context);
 
 	assert.deepEqual(result, { ran: true });
 	completeExecution(executor, request, result);
@@ -1190,7 +1200,7 @@ function testTransparentRenderPacketsConfiguresBlendAndDepthState() {
 	);
 }
 
-function testTAAPassDetachesMotionAttachmentAndSanitizesOptions() {
+async function testTAAPassDetachesMotionAttachmentAndSanitizesOptions() {
 	const gl = createFXAATestGL();
 	const executor = new WebGLFrameExecutor(gl);
 	executor._programCompiler = createProgramCompilerStub({
@@ -1263,7 +1273,7 @@ function testTAAPassDetachesMotionAttachmentAndSanitizesOptions() {
 	assert.equal(context.resources.getHistory("taa").write.id, "history-b");
 	assert.equal(context.resources.getHistory("motion").read.id, "motion-a");
 	assert.equal(context.resources.getHistory("motion").write.id, "motion-b");
-	const result = testImplementations.get(pass, "webgl").execute(
+	const result = await testImplementations.get(pass, "webgl").execute(
 		request,
 		context
 	);
@@ -1314,7 +1324,7 @@ function testTAAPassDetachesMotionAttachmentAndSanitizesOptions() {
 	assert.equal(uniformMap.get("uHistoryValid"), 0);
 }
 
-function testSSAOPassDetachesSecondaryAttachmentForDownsampleTargets() {
+async function testSSAOPassDetachesSecondaryAttachmentForDownsampleTargets() {
 	const gl = createFXAATestGL();
 	const executor = new WebGLFrameExecutor(gl);
 	let programsReady = false;
@@ -1387,7 +1397,7 @@ function testSSAOPassDetachesSecondaryAttachmentForDownsampleTargets() {
 	assert.equal(passContext.resources.getGBuffer("normal").id, "scene-normal");
 	assert.equal(passContext.resources.getTransient("ssao:raw").id, "ssao-raw");
 	assert.equal(passContext.resources.getTransient("ssao:blur").id, "ssao-blur");
-	const pendingResult = testImplementations.get(pass, "webgl").execute(
+	const pendingResult = await testImplementations.get(pass, "webgl").execute(
 		request,
 		passContext
 	);
@@ -1399,7 +1409,7 @@ function testSSAOPassDetachesSecondaryAttachmentForDownsampleTargets() {
 	);
 	programsReady = true;
 	const readyContext = createExecutionContext(executor, request);
-	const result = testImplementations.get(pass, "webgl").execute(request, readyContext);
+	const result = await testImplementations.get(pass, "webgl").execute(request, readyContext);
 	assert.equal(result.ran, true);
 	completeExecution(executor, request, result);
 
@@ -1639,15 +1649,70 @@ async function testWarmupCollectsPostProcessHintsFromPlanOrder() {
 	]);
 }
 
+async function testBloomLoadsSourcesThroughFullscreenSlot() {
+	for (const warmup of [false, true]) {
+		const reads = [];
+		ShaderSource.configure({
+			preferCustomLoader: true,
+			async loader(file) {
+				reads.push(file.key);
+				return readFile(new URL(`../../../src/shaders/${file.path}`, import.meta.url), "utf8");
+			},
+		});
+		const implementation = new WebGLBloomImplementation();
+		const gl = createFXAATestGL();
+		const compileGL = createProgramCaptureGL();
+		const compiler = new WebGLProgramCompiler(compileGL);
+		let draws = 0;
+		const context = {
+			gl,
+			programCompiler: compiler,
+			postFramebuffer: {},
+			sceneColorTexture: {},
+			fullscreenVao: {},
+			resources: { color: { input: {}, output: {} } },
+			width: 2,
+			height: 2,
+			bindColorTarget() {},
+			drawFullscreen() { draws++; },
+		};
+		try {
+			assert.deepEqual(reads, []);
+			if (warmup) {
+				const mark = compiler.markWarmupHandles();
+				await implementation.warmup(context);
+				for (const handle of compiler.collectWarmupHandlesSince(mark)) handle.finalize();
+			} else {
+				assert.deepEqual(await implementation.execute({ options: {} }, context), { ran: false });
+				compiler.beginFrame();
+				compiler.beginFrame();
+			}
+			assert.deepEqual(reads.toSorted(), ["part.bloomFragment", "part.presentVertex"]);
+			assert.equal(compileGL.programCount, 1);
+			assert.deepEqual(await implementation.execute({ options: {} }, context), { ran: true });
+			assert.equal(reads.length, 2);
+			assert.equal(compileGL.programCount, 1);
+			assert.match(compileGL.shaderSources.find(s => s.type === compileGL.FRAGMENT_SHADER).source,
+				/uniform vec4 uBloomParams/);
+			assert.equal(draws, 1);
+		} finally {
+			implementation.destroy();
+			compiler.destroy();
+			ShaderSource.resetConfiguration();
+		}
+	}
+}
+
 async function run() {
+	await testBloomLoadsSourcesThroughFullscreenSlot();
 	testPostProcessColorDomainTracksSuccessfulPasses();
-	testFXAAPassUsesLatestPostSourceAndRebindsPostTarget();
-	testFXAAPassSkipsWhileProgramPending();
-	testToneMappingPassUsesLatestPostSourceAndRebindsPostTarget();
+	await testFXAAPassUsesLatestPostSourceAndRebindsPostTarget();
+	await testFXAAPassSkipsWhileProgramPending();
+	await testToneMappingPassUsesLatestPostSourceAndRebindsPostTarget();
 	testWebGLContextUsesDeclarationForCustomPassId();
 	testWebGLContextRejectsUndeclaredResourceAccess();
 	testPostProcessPublicationLifecycle();
-	testGammaPassUsesScreenPostProcessFlow();
+	await testGammaPassUsesScreenPostProcessFlow();
 	testFrameTargetsRejectMissingFloatExtension();
 	testFrameTargetsCreateOITResourcesWithFloatExtension();
 	testMaterialGBufferBridgeUsesFiveAttachmentsWhenSupported();
@@ -1662,8 +1727,8 @@ async function run() {
 	testEndFramePrunesStaleModelMatrixCache();
 	testShadowSamplingStateIsTheSingleStableDependency();
 	testTransparentRenderPacketsConfiguresBlendAndDepthState();
-	testTAAPassDetachesMotionAttachmentAndSanitizesOptions();
-	testSSAOPassDetachesSecondaryAttachmentForDownsampleTargets();
+	await testTAAPassDetachesMotionAttachmentAndSanitizesOptions();
+	await testSSAOPassDetachesSecondaryAttachmentForDownsampleTargets();
 	testGlobalUniformsBindLightProbeIBLTextures();
 	testGlobalUniformsSanitizeNonFiniteCameraAndLightValues();
 	await testWarmupCollectsPostProcessHintsFromPlanOrder();

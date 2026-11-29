@@ -205,7 +205,12 @@ export class SobelNormalMapper {
 
 		const runtime: IComputeRuntime = new ComputeRuntime(computeFacade);
 
-		const code = (await ShaderSource.load("webgpu.postprocess.sobelNormal"))
+		const code = (await ShaderSource.loadFile(
+			() => import("../shaders/webgpu/postprocess/sobelNormal.wgsl?raw"),
+			"webgpu.postprocess.sobelNormal",
+			"./webgpu/postprocess/sobelNormal.wgsl",
+			"postprocess",
+		))
 			.source.code;
 		let kernel: IComputeKernel;
 		try {

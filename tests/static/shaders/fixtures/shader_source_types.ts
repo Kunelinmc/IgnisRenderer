@@ -1,9 +1,6 @@
-import {
-	ShaderSource,
-	type ShaderSourceKey,
-} from "../../../../src/shaders/ShaderSource.ts";
+import { ShaderSource } from "../../../../src/shaders/ShaderSource.ts";
+import type { WebGLProgramCompiler } from "../../../../src/backends/webgl/WebGLProgramCompiler.ts";
 import { WEBGL_SHADER_MANIFEST } from "../../../../src/shaders/webgl/sources.ts";
-import { WEBGPU_SHADER_MANIFEST } from "../../../../src/shaders/webgpu/sources.ts";
 import {
 	WEBGL_ALPHA_MAP_DEPTH_VARIANT,
 	WEBGL_FULL_SCENE_VARIANT,
@@ -13,18 +10,17 @@ import {
 	type ShaderBackendManifest,
 } from "../../../../src/shaders/ShaderManifest.ts";
 
-await prepareShaderDirectiveProfileBase(WEBGL_SHADER_MANIFEST, (key) => {
-	const include: typeof WEBGL_SHADER_MANIFEST.profile.includes[number]["source"] = key;
-	return ShaderSource.load(include);
-});
-await prepareShaderDirectiveProfileBase(WEBGPU_SHADER_MANIFEST,
-	(key) => ShaderSource.load(key));
-await ShaderSource.prepareMany(
-	WEBGL_SHADER_MANIFEST.preloadGroups.backendInit.map((key) => ({ key })),
-);
-await ShaderSource.prepareMany(
-	WEBGPU_SHADER_MANIFEST.preloadGroups.backendInit.map((key) => ({ key })),
-);
+import {
+	webgpuDirectiveSrgbShader as srgb,
+	webgpuSceneShader as scene,
+	webgpuUtilityMipmapBlitShader as blit,
+} from "../../../../src/shaders/webgpu/sources.ts";
+import {
+	webglSceneShader as glScene,
+	webglSceneDepthShader as glDepth,
+	webglShadowDepthShader as glShadow,
+	webglDirectiveAnimationShader as animation,
+} from "../../../../src/shaders/webgl/sources.ts";
 
 const invalidProfileSource: ShaderBackendManifest<typeof WEBGL_SHADER_MANIFEST.sources> = {
 	...WEBGL_SHADER_MANIFEST,
@@ -48,20 +44,9 @@ const invalidProfileProgram: ShaderBackendManifest<typeof WEBGL_SHADER_MANIFEST.
 		}],
 	},
 };
-const invalidPreload: ShaderBackendManifest<typeof WEBGL_SHADER_MANIFEST.sources> = {
-	...WEBGL_SHADER_MANIFEST,
-	preloadGroups: {
-		backendInit: [
-			// @ts-expect-error Preload references must exist in the owning manifest.
-			"webgl.part.typo",
-			// @ts-expect-error Another backend's sources do not belong to this manifest.
-			"webgpu.scene",
-		],
-	},
-};
 await prepareShaderDirectiveProfileBase(WEBGL_SHADER_MANIFEST,
 	// @ts-expect-error The include loader must return module artifacts.
-	() => ShaderSource.load("webgl.scene"));
+	() => ShaderSource.load(glScene));
 
 const unknownIncludeManifest = {
 	...WEBGL_SHADER_MANIFEST,
@@ -73,62 +58,55 @@ const unknownIncludeManifest = {
 await prepareShaderDirectiveProfileBase(
 	// @ts-expect-error Profile preparation must not widen the source map to accept a typo.
 	unknownIncludeManifest,
-	() => ShaderSource.load("webgl.directive.animation"),
+	() => ShaderSource.load(animation),
 );
 
-// Every manifest source must be usable without a separately maintained key type.
-export function loadManifestSource(
-	key: keyof typeof WEBGL_SHADER_MANIFEST.sources
-		| keyof typeof WEBGPU_SHADER_MANIFEST.sources,
-): void {
-	void ShaderSource.load(key);
-}
-
-await ShaderSource.load("webgpu.directive.animation");
-export async function prepareDynamicKey(key: ShaderSourceKey): Promise<void> {
-	await ShaderSource.prepareMany([{ key }]);
-}
-
+await ShaderSource.load(srgb);
 await ShaderSource.prepareMany([
-	{ key: "webgl.scene", params: { specialization: WEBGL_FULL_SCENE_VARIANT } },
-	{ key: "webgpu.scene" },
+	{ source: glScene, params: { specialization: WEBGL_FULL_SCENE_VARIANT } },
+	{ source: scene },
 ]);
-const moduleSource = await ShaderSource.load("webgpu.scene");
+const moduleSource = await ShaderSource.load(scene);
 moduleSource.source.code;
 // @ts-expect-error Module artifacts do not contain program stages.
 moduleSource.stages;
 
-const programSource = await ShaderSource.load("webgl.scene", {
+const programSource = await ShaderSource.load(glScene, {
 	specialization: WEBGL_FULL_SCENE_VARIANT,
 });
 programSource.stages.vertex?.code;
 // @ts-expect-error Program artifacts do not contain a single module source.
 programSource.source;
 
-await ShaderSource.load("webgl.scene.depth", {
-	specialization: WEBGL_ALPHA_MAP_DEPTH_VARIANT,
-});
-await ShaderSource.load("webgl.shadow.depth", {
-	specialization: { skinProfile: "skin4", morphPosition: true },
-});
-ShaderSource.getSync("webgpu.utility.mipmapBlit").source.code;
-ShaderSource.getSync("webgl.directive.animation").source.code;
+await ShaderSource.load(glDepth, { specialization: WEBGL_ALPHA_MAP_DEPTH_VARIANT });
+await ShaderSource.load(glShadow, { specialization: { skinProfile: "skin4", morphPosition: true } });
+ShaderSource.getSync(blit).source.code;
+ShaderSource.getSync(animation).source.code;
 
-// @ts-expect-error Shader names must exist in a backend manifest.
-await ShaderSource.load("webgpu.postprocess.typo");
-// @ts-expect-error There is no WebGL fog directive in the manifest.
-await ShaderSource.load("webgl.directive.fog");
+// @ts-expect-error A shader is selected with an importer, not a string key.
+await ShaderSource.load("webgpu.scene");
 // @ts-expect-error Fixed WebGPU modules do not accept specialization parameters.
-await ShaderSource.load("webgpu.scene", { specialization: WEBGL_FULL_SCENE_VARIANT });
+await ShaderSource.load(scene, { specialization: WEBGL_FULL_SCENE_VARIANT });
 // @ts-expect-error Scene parameters must use the scene schema, not the depth schema.
-await ShaderSource.load("webgl.scene", { specialization: WEBGL_ALPHA_MAP_DEPTH_VARIANT });
-// @ts-expect-error Enum values must stay restricted to the schema's literals.
-await ShaderSource.load("webgl.shadow.depth", { specialization: { skinProfile: "skin16", morphPosition: false } });
+await ShaderSource.load(glScene, { specialization: WEBGL_ALPHA_MAP_DEPTH_VARIANT });
+// @ts-expect-error Enum values must stay restricted to the schema literals.
+await ShaderSource.load(glShadow, { specialization: { skinProfile: "skin16", morphPosition: false } });
 // @ts-expect-error Nested parameters must reject unknown properties.
-await ShaderSource.load("webgl.shadow.depth", { specialization: { skinProfile: "static", morphPosition: false, typo: true } });
+await ShaderSource.load(glShadow, { specialization: { skinProfile: "static", morphPosition: false, typo: true } });
 // @ts-expect-error Sources without a direct synchronous asset require preparation.
-ShaderSource.getSync("webgpu.scene");
+ShaderSource.getSync(scene);
 // @ts-expect-error An asynchronous direct asset must not become a sync source.
-ShaderSource.getSync("webgpu.utility.present");
-// @ts-expect-error Batch requests must preserve the relationship between key and params.
-await ShaderSource.prepareMany([{ key: "webgpu.scene", params: { specialization: WEBGL_FULL_SCENE_VARIANT } }]);
+ShaderSource.getSync(srgb);
+// @ts-expect-error Batch requests must preserve the relationship between source and params.
+await ShaderSource.prepareMany([{ source: scene, params: { specialization: WEBGL_FULL_SCENE_VARIANT } }]);
+
+declare const compiler: WebGLProgramCompiler;
+const slot = { label: "fullscreen", reflect: (_gl: WebGL2RenderingContext, program: WebGLProgram) => ({ program }) };
+// @ts-expect-error Every fullscreen slot must supply a fragment.
+compiler.createFullscreenSlot(slot);
+// @ts-expect-error A WGSL file cannot be used as a WebGL fragment.
+compiler.createFullscreenSlot({ ...slot, fragment: srgb });
+// @ts-expect-error A multi-stage program is not a single fragment file.
+compiler.createFullscreenSlot({ ...slot, fragment: glScene });
+// @ts-expect-error General program slots must supply their own vertex stage.
+compiler.createSlot({ ...slot, fragment: () => "" });

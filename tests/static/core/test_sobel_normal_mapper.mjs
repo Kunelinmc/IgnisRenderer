@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { SobelNormalMapper } from "../../../src/addons/SobelNormalMapper.ts";
 import { Texture } from "../../../src/core/Texture.ts";
-import { ShaderSource } from "../../../src/shaders/ShaderSource.ts";
+import shaderCode from "../../../src/shaders/webgpu/postprocess/sobelNormal.wgsl?raw";
 import { createWebGPUComputeFacade } from "../../../src/backends/webgpu/ComputeFacade.ts";
 
 import { FakeWebGPUBackend, FakeRenderer } from "../../helpers/fakes.mjs";
@@ -169,17 +169,15 @@ async function testHeightSourceControlsUniformAndInvalidation() {
 	assert.deepEqual(getLastBufferWriteValues(backend), [2, 1, 1, 1]);
 }
 
-async function testSobelShaderSupportsChannelHeightSources() {
-	ShaderSource.clearCache();
-	const shader = await ShaderSource.load("webgpu.postprocess.sobelNormal");
+function testSobelShaderSupportsChannelHeightSources() {
 
-	assert.match(shader.source.code, /heightSource: f32/);
-	assert.match(shader.source.code, /return color\.r;/);
-	assert.match(shader.source.code, /return color\.g;/);
-	assert.match(shader.source.code, /return color\.b;/);
-	assert.match(shader.source.code, /return color\.a;/);
+	assert.match(shaderCode, /heightSource: f32/);
+	assert.match(shaderCode, /return color\.r;/);
+	assert.match(shaderCode, /return color\.g;/);
+	assert.match(shaderCode, /return color\.b;/);
+	assert.match(shaderCode, /return color\.a;/);
 	assert.match(
-		shader.source.code,
+		shaderCode,
 		/dot\(color\.rgb, vec3<f32>\(0\.2126, 0\.7152, 0\.0722\)\)/
 	);
 }
@@ -189,5 +187,5 @@ await testAttachRunsOnPostAnimationAndDetachStops();
 await testDestroyReleasesResources();
 await testInjectedComputeFacadeSupportsNonWebGPUBackend();
 await testHeightSourceControlsUniformAndInvalidation();
-await testSobelShaderSupportsChannelHeightSources();
+testSobelShaderSupportsChannelHeightSources();
 console.log("Sobel normal mapper tests passed");

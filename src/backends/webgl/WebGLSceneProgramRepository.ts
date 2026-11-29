@@ -1,3 +1,4 @@
+import { webglSceneShader, webglSceneDepthShader } from "../../shaders/webgl/sources";
 import {
 	MAX_DIRECTIONAL_LIGHTS,
 	MAX_POINT_LIGHTS,
@@ -22,7 +23,6 @@ import {
 	type ShaderRuntime,
 } from "../../shaders/runtime";
 import {
-	type WebGLShaderPart,
 	ShaderSource,
 	type WebGLSceneLightLimits,
 } from "../../shaders/ShaderSource";
@@ -172,15 +172,15 @@ export class WebGLSceneProgramRepository {
 				skinProfile: specialization.skinProfile,
 				morphPosition: (specialization.morphSemanticMask & 1) !== 0,
 			});
-			const scenePrepared = ShaderSource.has("webgl.scene", { specialization });
-			const depthPrepared = ShaderSource.has("webgl.scene.depth", {
+			const scenePrepared = ShaderSource.has(webglSceneShader, { specialization });
+			const depthPrepared = ShaderSource.has(webglSceneDepthShader, {
 				specialization: depthSpecialization,
 			});
 			if (scenePrepared && depthPrepared) continue;
-			if (!scenePrepared) await ShaderSource.prepare("webgl.scene", { specialization });
+			if (!scenePrepared) await ShaderSource.prepare(webglSceneShader, { specialization });
 			signal?.throwIfAborted();
 			if (!depthPrepared) {
-				await ShaderSource.prepare("webgl.scene.depth", { specialization: depthSpecialization });
+				await ShaderSource.prepare(webglSceneDepthShader, { specialization: depthSpecialization });
 			}
 			signal?.throwIfAborted();
 			await yieldController?.yieldIfNeeded();
@@ -253,7 +253,7 @@ export class WebGLSceneProgramRepository {
 			directiveTag
 		);
 		if (this._builtinScenePrograms.has(cacheKey)) return false;
-		const artifact = ShaderSource.get("webgl.scene", {
+		const artifact = ShaderSource.get(webglSceneShader, {
 			specialization: normalizedVariant,
 		});
 		const vertex = artifact.stages.vertex!;
@@ -290,7 +290,7 @@ export class WebGLSceneProgramRepository {
 			directiveTag
 		);
 		if (this._builtinSceneDepthPrepassPrograms.has(cacheKey)) return false;
-		const artifact = ShaderSource.get("webgl.scene.depth", {
+		const artifact = ShaderSource.get(webglSceneDepthShader, {
 			specialization: normalizedVariant,
 		});
 		const vertex = artifact.stages.vertex!;
@@ -390,7 +390,7 @@ export class WebGLSceneProgramRepository {
 		);
 		const label = this._createBuiltinSceneProgramLabel(normalizedVariant);
 		const cached = this._builtinScenePrograms.get(cacheKey);
-		const artifact = ShaderSource.get("webgl.scene", {
+		const artifact = ShaderSource.get(webglSceneShader, {
 			specialization: normalizedVariant,
 		});
 		const vertex = artifact.stages.vertex!;
@@ -522,7 +522,7 @@ export class WebGLSceneProgramRepository {
 		);
 		const label = this._createBuiltinSceneDepthProgramLabel(normalizedVariant);
 		const cached = this._builtinSceneDepthPrepassPrograms.get(cacheKey);
-		const artifact = ShaderSource.get("webgl.scene.depth", {
+		const artifact = ShaderSource.get(webglSceneDepthShader, {
 			specialization: normalizedVariant,
 		});
 		const vertex = artifact.stages.vertex!;
@@ -694,7 +694,7 @@ export class WebGLSceneProgramRepository {
 	private _hasPreparedBuiltinSceneSources(
 		variant: WebGLSceneVariantDescriptor
 	): boolean {
-		return ShaderSource.has("webgl.scene", { specialization: variant });
+		return ShaderSource.has(webglSceneShader, { specialization: variant });
 	}
 
 	private _createBuiltinSceneProgramLabel(
@@ -713,7 +713,6 @@ export class WebGLSceneProgramRepository {
 		variant?: WebGLSceneVariantDescriptor
 	): WebGLSceneProgram {
 		const directiveTag = this._shaderCompileStage?.getCacheFingerprintTag() ?? "";
-		const limits = this._getSceneLightLimits();
 		const normalizedVariant = normalizeWebGLSceneVariantDescriptor(variant);
 		const cacheKey = this._createBuiltinSceneProgramCacheKey(
 			normalizedVariant,
@@ -722,7 +721,7 @@ export class WebGLSceneProgramRepository {
 		const cached = this._builtinScenePrograms.get(cacheKey);
 		if (cached) {
 			// Source caches can be cleared independently of native program caches.
-			if (!ShaderSource.hasIdentity(cached.sourceIdentity)) {
+			if (!ShaderSource.hasIdentity(webglSceneShader, cached.sourceIdentity)) {
 				throw new WebGLProgramPreparationError("scene", cached.sourceIdentity);
 			}
 			return cached.program;
@@ -730,12 +729,12 @@ export class WebGLSceneProgramRepository {
 		if (!this._hasPreparedBuiltinSceneSources(normalizedVariant)) {
 			throw new WebGLProgramPreparationError(
 				"scene",
-				ShaderSource.getIdentity("webgl.scene", {
+				ShaderSource.getIdentity(webglSceneShader, {
 					specialization: normalizedVariant,
 				}),
 			);
 		}
-		const artifact = ShaderSource.get("webgl.scene", {
+		const artifact = ShaderSource.get(webglSceneShader, {
 			specialization: normalizedVariant,
 		});
 		const vertex = artifact.stages.vertex!;
@@ -796,7 +795,7 @@ export class WebGLSceneProgramRepository {
 		if (cached) {
 			return cached.program;
 		}
-		const artifact = ShaderSource.get("webgl.scene.depth", {
+		const artifact = ShaderSource.get(webglSceneDepthShader, {
 			specialization: normalizedVariant,
 		});
 		const vertex = artifact.stages.vertex!;
@@ -1097,9 +1096,6 @@ export class WebGLSceneProgramRepository {
 		}
 	}
 
-	private _shaderSource(part: WebGLShaderPart): string {
-		return ShaderSource.get(`webgl.part.${part}`).source.code;
-	}
 
 	public destroy(): void {
 		this._disposeCompilerInvalidationListener?.();

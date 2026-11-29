@@ -1,3 +1,4 @@
+import { webgpuClusteredLightingCullShader } from "../../shaders/webgpu/sources";
 import { Logger } from "../../foundation/Logger";
 import { CameraType } from "../../cameras/Camera";
 import type { PreparedScene } from "../../pipeline/types";
@@ -893,9 +894,7 @@ export class WebGPUClusteredLightingRuntime {
 
 	private async _ensureComputeResources(): Promise<void> {
 		if (!this._computeShaderModule) {
-			const shader = await ShaderSource.load(
-				"webgpu.clusteredLightingCull"
-			);
+			const shader = await ShaderSource.load(webgpuClusteredLightingCullShader);
 			this._computeShaderModule = await this._compute.createShaderModule({
 				label: "WebGPUClusteredLightingCullShader",
 				code: shader.source.code,

@@ -123,9 +123,16 @@ async function createWebGPUResources(
 ): Promise<WebGPUPrefilterResources> {
 	const runtime = new ComputeRuntime(computeFacade);
 	try {
+		const shader = await ShaderSource.loadFile(
+			() => import("../../shaders/webgpu/environment/iblPrefilter.wgsl?raw"),
+			"webgpu.iblPrefilter",
+			"./webgpu/environment/iblPrefilter.wgsl",
+			"builtin-environment",
+			"fixed.iblPrefilter",
+		);
 		const kernel = await runtime.createKernel({
 			label: "IBLPrefilter",
-			code: (await ShaderSource.load("webgpu.iblPrefilter")).source.code,
+			code: shader.source.code,
 			language: "wgsl",
 			sourceKind: "unknown",
 			bindings: [

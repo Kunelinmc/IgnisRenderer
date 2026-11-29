@@ -1,4 +1,5 @@
-import assert from "node:assert/strict";import { Material } from "../../../src/materials/Material.ts";import { WebGLShadowRasterPass } from "../../../src/backends/webgl/WebGLShadowRasterPass.ts";import { ShaderSource } from "../../../src/shaders/ShaderSource.ts";import { TEST_SCENE_LIMITS, getTestSceneShader, createShadowRasterCaptureGL, createShadowPassHost, createShadowRasterPlan, createShadowPacket, runWebGLBackendFile } from "../../helpers/webgl-backend.mjs";
+import { webglPartParticleFragmentShader } from "../../../src/shaders/webgl/sources.ts";
+import assert from "node:assert/strict";import { Material } from "../../../src/materials/Material.ts";import { WebGLShadowRasterPass } from "../../../src/backends/webgl/WebGLShadowRasterPass.ts";import { ShaderSource } from "../../../src/shaders/ShaderSource.ts";import { getTestSceneShader, createShadowRasterCaptureGL, createShadowPassHost, createShadowRasterPlan, createShadowPacket, runWebGLBackendFile } from "../../helpers/webgl-backend.mjs";
 
 function testSceneShaderBackLitShadowGuard() {
 	const shader = getTestSceneShader();
@@ -242,7 +243,7 @@ function testSceneShaderIncludesOITPassMode() {
 }
 
 function testParticleShaderIncludesOITPassMode() {
-	const shader = ShaderSource.get("webgl.part.particleFragment").source.code;
+	const shader = ShaderSource.get(webglPartParticleFragmentShader).source.code;
 
 	assert.ok(shader.includes("uniform int uOITPassMode;"));
 	assert.ok(shader.includes("if (uOITPassMode == 1)"));

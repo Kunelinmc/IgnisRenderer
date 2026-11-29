@@ -1,3 +1,4 @@
+import { webgpuEnvironmentShader } from "../../shaders/webgpu/sources";
 import { Logger } from "../../foundation/Logger";
 import { ShaderSource } from "../../shaders/ShaderSource";
 import { TextureFormat } from "../../core/TextureFormat";
@@ -126,7 +127,7 @@ export class WebGPUEnvironmentResources {
 		if (this._shaderModule && this._shaderDirectiveTag === directiveTag) {
 			return this._shaderModule;
 		}
-		const shader = await ShaderSource.load("webgpu.environment");
+		const shader = await ShaderSource.load(webgpuEnvironmentShader);
 		const module = await this._backend.createShaderModule({
 			code: shader.source.code,
 			sourceMap: shader.source.sourceMap,

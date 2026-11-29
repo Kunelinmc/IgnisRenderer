@@ -26,7 +26,7 @@ export interface WebGPUPostProcessServices {
 	readonly frameBindGroupLayout: GPUBindGroupLayout | null;
 	readonly sampler: ISampler | null;
 	getDisplayOutputState(): DisplayOutputState;
-	getDenoiser(): WebGPUDenoiser;
+	getDenoiser(Denoiser: typeof WebGPUDenoiser): WebGPUDenoiser;
 	getHiZBuilder(): WebGPUHiZBuilder;
 	ensureCommonResources(): Promise<void>;
 	getCachedBindGroup(

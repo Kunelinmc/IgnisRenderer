@@ -4,13 +4,22 @@
   "description": "A high-performance 3D rendering engine built entirely from scratch in TypeScript, integrating a comprehensive CPU-based graphics pipeline as well as accelerated WebGL and WebGPU rendering pipelines for modern GPU rendering.",
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "imports": {
+    "#sync-shader/webgl/animation": {
+      "node": "./src/shaders/readShaderFileSync.ts",
+      "default": "./src/shaders/webgl/readAnimationSource.ts"
+    },
+    "#sync-shader/webgpu/mipmapBlit": {
+      "node": "./src/shaders/readShaderFileSync.ts",
+      "default": "./src/shaders/webgpu/readMipmapBlitSource.ts"
+    }
+  },
   "directories": {
     "test": "tests"
   },
   "scripts": {
     "dev": "bun x vite",
-    "build": "bun run build:shaders && bun x vite build",
-    "build:shaders": "bun scripts/generate_shader_manifest.mjs",
+    "build": "bun x vite build",
     "typecheck": "tsc --noEmit",
     "typecheck:browser": "tsc --noEmit --project tests/browser/tsconfig.json",
     "test": "bun run test:static",

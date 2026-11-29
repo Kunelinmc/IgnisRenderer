@@ -23,7 +23,7 @@ import {
 } from "../../backends/webgl/constants";
 import type {
 	WebGLProgramCompiler,
-	WebGLProgramSlot,
+	WebGLFullscreenProgramSlot,
 } from "../../backends/webgl/WebGLProgramCompiler";
 import { ShaderSource } from "../../shaders/ShaderSource";
 import { PostProcessPass, type PostProcessPassConfig } from "../PostProcessPass";
@@ -41,6 +41,7 @@ import type {
 } from "../types";
 import {
 	bindWebGLPostTarget,
+	webglPostProcessFragment,
 	resolveWebGLTarget,
 	resolveWebGPUTarget,
 	type WebGLScreenPostProcessContext,
@@ -292,7 +293,12 @@ export class WebGPUDepthOfFieldImplementation
 		}
 		await shared.ensureCommonResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.load("webgpu.postprocess.dof");
+			const shader = await ShaderSource.loadFile(
+				() => import("../../shaders/webgpu/postprocess/dof.wgsl?raw"),
+				"webgpu.postprocess.dof",
+				"./webgpu/postprocess/dof.wgsl",
+				"postprocess",
+			);
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUDOFShader",
 				code: shader.source.code,
@@ -330,18 +336,18 @@ export class WebGLDepthOfFieldImplementation
 		} satisfies PostProcessExecutionDeclaration;
 	}
 	private _programCompiler: WebGLProgramCompiler | null = null;
-	private _programSlot: WebGLProgramSlot<WebGLDepthOfFieldProgram> | null = null;
+	private _programSlot: WebGLFullscreenProgramSlot<WebGLDepthOfFieldProgram> | null = null;
 
-	public warmup(context: WebGLDepthOfFieldContext | undefined): void {
+	public async warmup(context: WebGLDepthOfFieldContext | undefined): Promise<void> {
 		if (context) {
-			this._getProgramSlot(context.programCompiler).warmup();
+			await this._getProgramSlot(context.programCompiler).warmupAsync();
 		}
 	}
 
-	public execute(
+	public async execute(
 		request: PostProcessPassRequest<DOFOptions>,
 		context: WebGLDepthOfFieldContext | undefined
-	): PostProcessPassResult {
+	): Promise<PostProcessPassResult> {
 		const depthTexture = context?.resources.getGBuffer("depth");
 		if (!context || !depthTexture) {
 			return { ran: false };
@@ -401,7 +407,7 @@ export class WebGLDepthOfFieldImplementation
 		);
 
 		const gl = context.gl;
-		const program = this._getProgramSlot(context.programCompiler).tryGet();
+		const program = await this._getProgramSlot(context.programCompiler).tryGetAsync();
 		if (!program) {
 			return { ran: false };
 		}
@@ -454,14 +460,15 @@ export class WebGLDepthOfFieldImplementation
 
 	private _getProgramSlot(
 		compiler: WebGLProgramCompiler
-	): WebGLProgramSlot<WebGLDepthOfFieldProgram> {
+	): WebGLFullscreenProgramSlot<WebGLDepthOfFieldProgram> {
 		if (this._programCompiler !== compiler) {
 			this._programSlot?.destroy();
 			this._programCompiler = compiler;
-			this._programSlot = compiler.createSlot({
+			this._programSlot = compiler.createFullscreenSlot({
 				label: "WebGLDOFProgram",
-				vertex: () => ShaderSource.get("webgl.part.presentVertex").source.code,
-				fragment: () => ShaderSource.get("webgl.part.dofFragment").source.code,
+				fragment: webglPostProcessFragment(
+					"dofFragment", () => import("../../shaders/webgl/postprocess/dofFragment.glsl?raw"),
+				),
 				reflect: (gl, program) => ({
 					program,
 					uniforms: {

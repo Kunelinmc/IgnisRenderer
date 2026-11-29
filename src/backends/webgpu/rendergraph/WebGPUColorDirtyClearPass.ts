@@ -94,7 +94,11 @@ export class WebGPUColorDirtyClearPass {
 
 		if (!this._shaderModule) {
 			const composite =
-				await ShaderSource.load("webgpu.utility.colorDirtyClear");
+				await ShaderSource.loadFile(
+					() => import("../../../shaders/webgpu/utility/colorDirtyClear.wgsl?raw"),
+					"webgpu.utility.colorDirtyClear",
+					"./webgpu/utility/colorDirtyClear.wgsl",
+				);
 			this._shaderModule = await this._host.createShaderModule({
 				label: "WebGPUColorDirtyClearShader",
 				code: composite.source.code,

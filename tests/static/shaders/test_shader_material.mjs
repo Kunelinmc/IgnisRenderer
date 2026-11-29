@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+
+import { webgpuSceneShader } from "../../../src/shaders/webgpu/sources.ts";
 import { Logger } from "../../../src/foundation/Logger.ts";
 import { Matrix4 } from "../../../src/maths/Matrix4.ts";
 import { ShaderMaterial } from "../../../src/materials/ShaderMaterial.ts";
@@ -1465,38 +1466,33 @@ async function testBuiltinDepthIsolation() {
 		"custom depth preserves original scene ABI");
 	assert.equal(customPipeline.desc.vertex.entryPoint, "customVs");
 
-	const shader = await ShaderSource.load("webgpu.scene.depth");
+	const depthShader = backend.shaderModules[0].desc;
 	const compileUniformContract = (source) => new ShaderBackendCompileStage({
 		runtime: new ShaderRuntime({ mode: "strict" }), profile: WEBGPU_TEST_PROFILE, mode: "strict",
 	}).compile({
-		code: source.code, language: "wgsl", stage: "unknown", sourceKind: "builtin-scene",
+		code: source.code, sourceMap: source.sourceMap,
+		language: "wgsl", stage: "unknown", sourceKind: "builtin-scene",
 	}).code;
-	const definitions = compileUniformContract((await ShaderSource.load("webgpu.scene")).source);
-	const depthDefinitions = compileUniformContract(shader.source);
+	const definitions = compileUniformContract((await ShaderSource.load(webgpuSceneShader)).source);
+	const depthDefinitions = compileUniformContract(depthShader);
 	for (const name of ["FrameCameraUniforms", "ObjectUniforms", "AnimationParams", "StaticInstance"]) {
 		const struct = new RegExp(`struct ${name} \\{[^}]*\\}`, "s");
 		assert.equal(depthDefinitions.match(struct)?.[0].replace(/\s+/g, " "),
 			definitions.match(struct)?.[0].replace(/\s+/g, " "),
 			`${name} preserves scene buffer ABI`);
 	}
-	const bindings = [...shader.source.code.matchAll(/@group\((\d+)\) @binding\((\d+)\)/g)]
+	const bindings = [...depthShader.code.matchAll(/@group\((\d+)\) @binding\((\d+)\)/g)]
 		.map((m) => `${m[1]}:${m[2]}`);
 	assert.deepEqual(bindings, ["0:0", "1:0", "1:34", "1:35", "1:36", "1:37", "1:40", "2:0", "2:1", "2:2"]);
-	assert.ok(shader.source.code.includes("#define IGNIS_WEBGPU_ANIMATION_POSITION_ONLY 1"));
-	assert.ok(shader.source.code.includes("staticInstances[input.instanceIndex]"));
-	assert.ok(shader.source.code.includes("clipPosition.z * 0.5 + clipPosition.w * 0.5"));
-	assert.ok(shader.source.code.includes("jitterNdc * clipPosition.w"));
-	assert.ok(shader.source.code.includes("clamp(depthMaterial.params.x * baseAlpha, 0.0, 1.0)"));
-	const compiled = new ShaderBackendCompileStage({
-		runtime: new ShaderRuntime({ mode: "strict" }), profile: WEBGPU_TEST_PROFILE, mode: "strict",
-	}).compile({
-		code: shader.source.code, language: "wgsl", stage: "unknown", sourceKind: "builtin-scene",
-		sourceMap: shader.source.sourceMap,
-	});
-	assert.ok(!compiled.code.includes("arrayLength(&morphNormalDeltas)"));
-	assert.ok(!compiled.code.includes("safeNormalize("));
-	assert.ok(compiled.code.includes("fn applySkinning"));
-	assert.ok(!compiled.code.includes("#import"));
+	assert.ok(depthShader.code.includes("#define IGNIS_WEBGPU_ANIMATION_POSITION_ONLY 1"));
+	assert.ok(depthShader.code.includes("staticInstances[input.instanceIndex]"));
+	assert.ok(depthShader.code.includes("clipPosition.z * 0.5 + clipPosition.w * 0.5"));
+	assert.ok(depthShader.code.includes("jitterNdc * clipPosition.w"));
+	assert.ok(depthShader.code.includes("clamp(depthMaterial.params.x * baseAlpha, 0.0, 1.0)"));
+	assert.ok(!depthDefinitions.includes("arrayLength(&morphNormalDeltas)"));
+	assert.ok(!depthDefinitions.includes("safeNormalize("));
+	assert.ok(depthDefinitions.includes("fn applySkinning"));
+	assert.ok(!depthDefinitions.includes("#import"));
 	resources.destroy();
 	assert.ok(backend.shaderModules.every((module) => module.destroyed));
 	assert.ok(backend.pipelines.every((pipeline) => pipeline.destroyed));

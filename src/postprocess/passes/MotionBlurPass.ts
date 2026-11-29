@@ -23,7 +23,7 @@ import {
 } from "../../backends/webgl/constants";
 import type {
 	WebGLProgramCompiler,
-	WebGLProgramSlot,
+	WebGLFullscreenProgramSlot,
 } from "../../backends/webgl/WebGLProgramCompiler";
 import { ShaderSource } from "../../shaders/ShaderSource";
 import { PostProcessPass, type PostProcessPassConfig } from "../PostProcessPass";
@@ -41,6 +41,7 @@ import type {
 } from "../types";
 import {
 	bindWebGLPostTarget,
+	webglPostProcessFragment,
 	resolveWebGLTarget,
 	resolveWebGPUTarget,
 	type WebGLScreenPostProcessContext,
@@ -272,8 +273,11 @@ export class WebGPUMotionBlurImplementation
 		}
 		await shared.ensureCommonResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.load(
-				"webgpu.postprocess.motionBlur"
+			const shader = await ShaderSource.loadFile(
+				() => import("../../shaders/webgpu/postprocess/motionBlur.wgsl?raw"),
+				"webgpu.postprocess.motionBlur",
+				"./webgpu/postprocess/motionBlur.wgsl",
+				"postprocess",
 			);
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUMotionBlurShader",
@@ -314,18 +318,18 @@ export class WebGLMotionBlurImplementation
 		} satisfies PostProcessExecutionDeclaration;
 	}
 	private _programCompiler: WebGLProgramCompiler | null = null;
-	private _programSlot: WebGLProgramSlot<WebGLMotionBlurProgram> | null = null;
+	private _programSlot: WebGLFullscreenProgramSlot<WebGLMotionBlurProgram> | null = null;
 
-	public warmup(context: WebGLMotionBlurContext | undefined): void {
+	public async warmup(context: WebGLMotionBlurContext | undefined): Promise<void> {
 		if (context) {
-			this._getProgramSlot(context.programCompiler).warmup();
+			await this._getProgramSlot(context.programCompiler).warmupAsync();
 		}
 	}
 
-	public execute(
+	public async execute(
 		request: PostProcessPassRequest<MotionBlurOptions>,
 		context: WebGLMotionBlurContext | undefined
-	): PostProcessPassResult {
+	): Promise<PostProcessPassResult> {
 		const motionTexture = context?.resources.getGBuffer("motion");
 		if (!context || !motionTexture) {
 			return { ran: false };
@@ -368,7 +372,7 @@ export class WebGLMotionBlurImplementation
 		);
 
 		const gl = context.gl;
-		const program = this._getProgramSlot(context.programCompiler).tryGet();
+		const program = await this._getProgramSlot(context.programCompiler).tryGetAsync();
 		if (!program) {
 			return { ran: false };
 		}
@@ -412,15 +416,15 @@ export class WebGLMotionBlurImplementation
 
 	private _getProgramSlot(
 		compiler: WebGLProgramCompiler
-	): WebGLProgramSlot<WebGLMotionBlurProgram> {
+	): WebGLFullscreenProgramSlot<WebGLMotionBlurProgram> {
 		if (this._programCompiler !== compiler) {
 			this._programSlot?.destroy();
 			this._programCompiler = compiler;
-			this._programSlot = compiler.createSlot({
+			this._programSlot = compiler.createFullscreenSlot({
 				label: "WebGLMotionBlurProgram",
-				vertex: () => ShaderSource.get("webgl.part.presentVertex").source.code,
-				fragment: () =>
-					ShaderSource.get("webgl.part.motionBlurFragment").source.code,
+				fragment: webglPostProcessFragment(
+					"motionBlurFragment", () => import("../../shaders/webgl/postprocess/motionBlurFragment.glsl?raw"),
+				),
 				reflect: (gl, program) => ({
 					program,
 					uniforms: {

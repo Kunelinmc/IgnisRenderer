@@ -17,7 +17,7 @@ import {
 } from "../../backends/webgpu/constants";
 import type {
 	WebGLProgramCompiler,
-	WebGLProgramSlot,
+	WebGLFullscreenProgramSlot,
 } from "../../backends/webgl/WebGLProgramCompiler";
 import { clamp } from "../../maths/Common";
 import { ceilDiv, finiteOr } from "../../maths/Misc";
@@ -37,6 +37,7 @@ import type {
 	PostProcessPassResult,
 	PostProcessResourceAccessor,
 } from "../types";
+import { webglPostProcessFragment } from "./ScreenPassShared";
 
 export const BLOOM_PASS_ID = "bloom";
 export const BLOOM_PASS_ORDER = {
@@ -485,7 +486,12 @@ export class WebGPUBloomImplementation
 		}
 		await shared.ensureCommonResources();
 		if (!resources.shaderModule) {
-			const shader = await ShaderSource.load("webgpu.postprocess.bloom");
+			const shader = await ShaderSource.loadFile(
+				() => import("../../shaders/webgpu/postprocess/bloom.wgsl?raw"),
+				"webgpu.postprocess.bloom",
+				"./webgpu/postprocess/bloom.wgsl",
+				"postprocess",
+			);
 			resources.shaderModule = await shared.compute.createShaderModule({
 				label: "WebGPUBloomShader",
 				code: shader.source.code,
@@ -613,18 +619,18 @@ export class WebGLBloomImplementation
 		return WEBGL_VERSIONED_EXECUTION;
 	}
 	private _programCompiler: WebGLProgramCompiler | null = null;
-	private _programSlot: WebGLProgramSlot<WebGLBloomProgram> | null = null;
+	private _programSlot: WebGLFullscreenProgramSlot<WebGLBloomProgram> | null = null;
 
-	public warmup(context: WebGLBloomContext | undefined): void {
+	public async warmup(context: WebGLBloomContext | undefined): Promise<void> {
 		if (context) {
-			this._getProgramSlot(context.programCompiler).warmup();
+			await this._getProgramSlot(context.programCompiler).warmupAsync();
 		}
 	}
 
-	public execute(
+	public async execute(
 		request: PostProcessPassRequest<BloomOptions>,
 		context: WebGLBloomContext | undefined
-	): PostProcessPassResult {
+	): Promise<PostProcessPassResult> {
 		if (!context) {
 			return { ran: false };
 		}
@@ -661,9 +667,7 @@ export class WebGLBloomImplementation
 		);
 
 		const gl = context.gl;
-		const bloomProgram = this._getProgramSlot(
-			context.programCompiler
-		).tryGet();
+		const bloomProgram = await this._getProgramSlot(context.programCompiler).tryGetAsync();
 		if (!bloomProgram) {
 			return { ran: false };
 		}
@@ -709,14 +713,15 @@ export class WebGLBloomImplementation
 
 	private _getProgramSlot(
 		compiler: WebGLProgramCompiler
-	): WebGLProgramSlot<WebGLBloomProgram> {
+	): WebGLFullscreenProgramSlot<WebGLBloomProgram> {
 		if (this._programCompiler !== compiler) {
 			this._programSlot?.destroy();
 			this._programCompiler = compiler;
-			this._programSlot = compiler.createSlot({
+			this._programSlot = compiler.createFullscreenSlot({
 				label: "WebGLBloomProgram",
-				vertex: () => ShaderSource.get("webgl.part.presentVertex").source.code,
-				fragment: () => ShaderSource.get("webgl.part.bloomFragment").source.code,
+				fragment: webglPostProcessFragment(
+					"bloomFragment", () => import("../../shaders/webgl/postprocess/bloomFragment.glsl?raw"),
+				),
 				reflect: (gl, program) => ({
 					program,
 					uniforms: {

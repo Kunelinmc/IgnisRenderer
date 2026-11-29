@@ -6,37 +6,45 @@ This document defines shader source ownership, composition, diagnostics, and cus
 
 ### Shader source
 
-- `ShaderSource.load(key, params)` must return the source artifact identified by
-  the canonical, suffix-free `key`.
-- Built-in source keys and module or program result types must be inferred from
-  the backend manifests. Parameter types must be inferred from each source's
-  parameter schema. Shader keys must not have a separately maintained type list.
-- Manifest `preloadGroups` entries must reference sources declared by that
-  manifest and retain their inferred keys through backend preparation.
+- Consumers must import single-file shaders directly from their original WGSL
+  or GLSL files. When a single pass or service owns the file, it must declare
+  the import at its load site or fullscreen slot. Backend source modules
+  may share definitions used for composition, directive profiles, or preload.
+  `ShaderSource.loadFile()` must attach the canonical key,
+  source kind, and original path to the loaded text. A `shaderFile()` reference
+  may be shared when a consumer needs both asynchronous preparation and
+  synchronous access to the prepared artifact.
+- Composed shaders must supply their authored manifest, source key, and
+  explicit imports for their shader assets through `shaderComposition()`.
+  Browser builds must recognize `?raw` imports as text. The package type entry
+  must supply declarations for these imports. Node must be able to import the
+  engine and read shader files from disk using a TypeScript loader alone.
+  Node/Bun source loading must resolve assets from the original paths.
+- Loading a composition directly must validate its source graph before reading
+  assets. Cycles, missing references, and programs with no stages must fail.
+- An in-flight or cached identity must belong to a single compatible definition.
+  Repeated requests for the same file may share work. A load or synchronous
+  read using a conflicting file or composition must report the conflict.
+  `ShaderSource.has()` must return `false` for that definition.
 - A module artifact must expose one `CompositeShaderSource` as `source`. A
   program artifact must expose its composite sources through `stages`.
 - Every artifact must expose `kind`, `key`, stable `identity`, `language`, and
   `sourceKind` metadata.
-- `ShaderSource.prepare(key, params)` must load and cache the requested source
+- `ShaderSource.prepare(source, params)` must load and cache the requested source
   without returning it.
 - `ShaderSource.prepareMany(requests)` must prepare every requested source and
   may run requests concurrently.
-- `ShaderSource.get(key, params)` must synchronously return a prepared source and
+- `ShaderSource.get(source, params)` must synchronously return a prepared source and
   must throw when the source is not prepared.
-- `ShaderSourceSyncKey` must be inferred from module sources that directly
-  reference a manifest asset marked `sync: true`. `ShaderSource.getSync(key)`
-  must accept only these keys and populate the same prepared cache used by
-  `ShaderSource.get()`.
-- Browser bundles must include every approved synchronous source without
-  requiring prior asynchronous preparation.
-- The generated synchronous source table must contain every backend manifest
-  asset marked `sync`, with contents matching the source shader file.
-- `ShaderSource.has(key, params)` must report whether `ShaderSource.get()` can
+- `ShaderSource.getSync(source)` must accept only definitions created with
+  `syncShaderFile()`. Synchronous assets must be available on first use
+  and populate the same prepared cache used by `ShaderSource.get()`.
+- `ShaderSource.has(source, params)` must report whether `ShaderSource.get()` can
   return the requested source without asynchronous work.
 - Backend source consumers may retain a canonical artifact identity and use
-  `ShaderSource.hasIdentity()` for an internal prepared-cache lookup without
-  resolving the same parameters again. This lookup must observe scoped cache
-  clearing and source-loader reconfiguration immediately.
+  `ShaderSource.hasIdentity(source, identity)` to check its definition and
+  prepared state without resolving the same parameters again. This lookup
+  must observe scoped cache clearing and source-loader reconfiguration immediately.
 - `ShaderSource.clearCache(scope)` must clear raw, composite, assembled, and
   prepared source caches for `scope`. `scope` may be `all`, `webgpu`, or `webgl`.
 - `ShaderSource.getCacheStats()` must report cache hit, miss, and size counters
@@ -50,10 +58,9 @@ This document defines shader source ownership, composition, diagnostics, and cus
   participate in artifact identity.
   Manifest composition must preserve original asset paths and line numbers,
   including those of the shared shadow visibility asset.
-- The WebGPU scene material sources must expose complete Phong and PBR shading
-  functions through `webgpu.scene.part.fragmentPhong` and
-  `webgpu.scene.part.fragmentPbr`. These functions must receive the shared
-  fragment shading data explicitly from the scene shading function.
+- The WebGPU scene composition must include the complete Phong and PBR shading
+  functions from `fragmentPhong.wgsl` and `fragmentPbr.wgsl`. These functions
+  must receive the shared fragment shading data explicitly from the scene shading function.
   Each material source must own its direct-light evaluators and material-specific
   surface input types.
 - Light and device limits must be owned by the backend directive profile and
@@ -92,14 +99,17 @@ This document defines shader source ownership, composition, diagnostics, and cus
   kernel's sigma, must remain owned by their effect.
 - Composite results returned from `ShaderSource` must be cloned so callers cannot
   mutate cached source maps.
-- Built-in WebGL and WebGPU shader assets, source composition, specialization,
-  preload groups, and directive-profile inputs must be declared by backend
-  pure-data manifests interpreted by the shared shader manifest runtime.
+- Backend manifests must declare composition inputs, specialization rules and
+  directive-profile inputs. Standalone files must be loaded from their file
+  definitions or imports. Backend initialization and its fixtures must use the
+  same `backendPreload` definitions for fixed shaders. An effect that uses
+  only standalone files, such as `BloomPass`, must allow bundlers to omit
+  unrelated shader assets and scene manifest initialization code.
 - Built-in backend code must not perform ad hoc shader-text replacement.
 - Custom WebGPU scene shaders must use `single` or `mrt` target modes as defined
   by the [WebGPU contract](webgpu.md#forward-scene-rendering).
-- Manifest source expressions are closed to the built-in `asset`, `concat`,
-  `when`, `defines`, and `template` nodes. Manifests must not contain callbacks
+- Manifest source expressions are closed to the built-in `asset`, `source`,
+  `concat`, `when`, `defines`, and `template` nodes. Manifests must not contain callbacks
   or register custom operations.
 - `ShaderBackendCompileStage` must apply backend-provided generated source
   blocks after directive preprocessing and before backend runtime validation.
@@ -114,9 +124,10 @@ This document defines shader source ownership, composition, diagnostics, and cus
 ### Directive profiles
 
 - Manifest profile includes must reference module sources declared by the same
-  manifest. Profile preparation callbacks must receive the declared include keys
-  and return module artifacts. Built-in profile and preload consumers must not
-  use `ShaderSourceKey` assertions to bypass reference type checking.
+  manifest. The manifest entries and their loaders must derive from the same
+  directive file definitions. Profile preparation callbacks must receive the
+  declared include keys and return module artifacts. Backend preload entries
+  must explicitly reference their source assets.
 - Each GPU backend instance must own one composed `ShaderDirectiveProfile`.
   Shader runtime code must not construct a cross-backend default profile or
   import backend constants and built-in shader assets.
@@ -238,53 +249,14 @@ This document defines shader source ownership, composition, diagnostics, and cus
 ```ts
 import { ShaderSource } from "./shaders/ShaderSource";
 
-const scene = await ShaderSource.load("webgpu.scene");
-const ssr = await ShaderSource.load("webgpu.postprocess.ssr");
-
-await ShaderSource.prepare("webgl.scene", {
-	specialization: undefined,
-});
-const webglScene = ShaderSource.get("webgl.scene");
-
-await ShaderSource.prepare("webgl.scene", {
-	specialization: {
-		output: "single",
-		oit: false,
-		scene: {
-			shadows: false,
-			shadowTransmittance: false,
-			clusteredLighting: false,
-			sh: false,
-			localLightProbes: false,
-			reflectionProbes: false,
-			environmentSpecular: false,
-		},
-		material: {
-			model: "unlit",
-			baseMap: false,
-			metallicRoughnessMap: false,
-			normalMap: false,
-			emissiveMap: false,
-			occlusionMap: false,
-			iridescence: false,
-			iridescenceMap: false,
-			iridescenceThicknessMap: false,
-			anisotropy: false,
-			anisotropyMap: false,
-			transmission: false,
-			alphaMask: false,
-		},
-	},
-});
-
-const mipmapBlit = ShaderSource.getSync("webgpu.utility.mipmapBlit");
-
-console.log(
-	scene.source.sourceMap.lineCount,
-	ssr.source.code.length,
-	webglScene.stages.fragment?.code.length,
-	mipmapBlit.source.code.length
+const toneMapping = await ShaderSource.loadFile(
+	() => import("./shaders/webgpu/postprocess/toneMapping.wgsl?raw"),
+	"webgpu.postprocess.toneMapping",
+	"./webgpu/postprocess/toneMapping.wgsl",
+	"postprocess",
 );
+
+console.log(toneMapping.source.code);
 ```
 
 ### ShaderMaterial custom uniforms
@@ -329,7 +301,7 @@ void main() {
 bun tests/static/shaders/test_shader_material.mjs
 bun tests/static/shaders/test_shader_runtime.mjs
 bun tests/static/webgpu/test_webgpu_bridge_shader_contracts.mjs
-bun tests/static/webgl/test_webgl_backend_program_library.mjs
+bun tests/static/webgl/test_webgl_scene_program_repository.mjs
 bun tests/static/webgl/test_webgl_backend_scene_shadow_contracts.mjs
 ```
 
@@ -341,8 +313,8 @@ bun tests/static/webgl/test_webgl_backend_scene_shadow_contracts.mjs
   been prepared.
 - WebGL scene keys must normalize missing `params.specialization` to the full
   compatibility variant.
-- Browser loading must throw when a shader path is not bundled by the
-  centralized `import.meta.glob` registry.
+- Browser loading must reject when the consumer's shader import fails or a
+  composition references an asset without a supplied import.
 - `ShaderSource.getSync()` must throw when the requested key is not available
   through the synchronous source contract.
 - Node loading must throw if `fs/promises` cannot read the resolved shader file.
@@ -365,6 +337,7 @@ bun tests/static/webgl/test_webgl_backend_scene_shadow_contracts.mjs
 
 ```bash
 bun tests/static/shaders/test_shader_source.mjs
+bun tests/static/shaders/test_shader_tree_shaking.mjs
 bun tests/static/shaders/test_shader_material.mjs
 bunx tsc --noEmit
 ```

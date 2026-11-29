@@ -1,3 +1,4 @@
+import { webgpuPostprocessSsrShader } from "../../shaders/webgpu/sources";
 import { Logger } from "../../foundation/Logger";
 import { CameraType } from "../../cameras/Camera";
 import type { ICommandEncoder } from "../../backends/ICommandEncoder";
@@ -17,6 +18,7 @@ import type {
 	WebGPUPostProcessServices,
 } from "../../backends/webgpu/WebGPUPostProcessContracts";
 import { ceilDiv, finiteOr } from "../../maths/Misc";
+import { WebGPUDenoiser } from "../../backends/webgpu/WebGPUDenoiser";
 import { ShaderSource } from "../../shaders/ShaderSource";
 import {
 	PostProcessPass,
@@ -498,7 +500,7 @@ export class WebGPUScreenSpaceReflectionsImplementation implements PostProcessPa
 		);
 		context.encoder.endComputePass();
 
-		const denoiseResult = await context.shared.getDenoiser().encode({
+		const denoiseResult = await context.shared.getDenoiser(WebGPUDenoiser).encode({
 			scope: "ssr",
 			encoder: context.encoder,
 			source: history.write,
@@ -574,9 +576,9 @@ export class WebGPUScreenSpaceReflectionsImplementation implements PostProcessPa
 		}
 		await shared.ensureCommonResources();
 		await shared.getHiZBuilder().ensureResources();
-		await shared.getDenoiser().ensureResources();
+		await shared.getDenoiser(WebGPUDenoiser).ensureResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.load("webgpu.postprocess.ssr");
+			const shader = await ShaderSource.load(webgpuPostprocessSsrShader);
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUSSRShader",
 				code: shader.source.code,

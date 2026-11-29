@@ -1,3 +1,4 @@
+import { webglPartParticleVertexShader, webglPartParticleFragmentShader } from "../../shaders/webgl/sources";
 import { clamp } from "../../maths/Common";
 import { Matrix4 } from "../../maths/Matrix4";
 import { finiteOr } from "../../maths/Misc";
@@ -96,8 +97,8 @@ export class WebGLParticlePass implements WebGLProgramWarmupContributor {
 		this._host = host;
 		this._program = host.programCompiler.createSlot({
 			label: "WebGLParticleProgram",
-			vertex: () => ShaderSource.get("webgl.part.particleVertex").source.code,
-			fragment: () => ShaderSource.get("webgl.part.particleFragment").source.code,
+			vertex: () => ShaderSource.get(webglPartParticleVertexShader).source.code,
+			fragment: () => ShaderSource.get(webglPartParticleFragmentShader).source.code,
 			reflect: (gl, program) => ({
 				program,
 				uniforms: {

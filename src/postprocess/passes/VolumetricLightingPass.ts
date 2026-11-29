@@ -1,3 +1,4 @@
+import { webgpuPostprocessVolumetricShader } from "../../shaders/webgpu/sources";
 import { Logger } from "../../foundation/Logger";
 import { CameraType } from "../../cameras/Camera";
 import {
@@ -578,9 +579,7 @@ export class WebGPUVolumetricLightingImplementation
 		await shared.ensureCommonResources();
 		await shared.getHiZBuilder().ensureResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.load(
-				"webgpu.postprocess.volumetric"
-			);
+			const shader = await ShaderSource.load(webgpuPostprocessVolumetricShader);
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUVolumetricShader",
 				code: shader.source.code,

@@ -18,6 +18,7 @@ import type {
 } from "../../backends/webgpu/WebGPUPostProcessContracts";
 import { clamp } from "../../maths/Common";
 import { ceilDiv, finiteOr } from "../../maths/Misc";
+import { WebGPUDenoiser } from "../../backends/webgpu/WebGPUDenoiser";
 import { ShaderSource } from "../../shaders/ShaderSource";
 import {
 	PostProcessPass,
@@ -596,7 +597,7 @@ export class WebGPUScreenSpaceGlobalIlluminationImplementation
 		);
 		context.encoder.endComputePass();
 
-		const denoiseResult = await context.shared.getDenoiser().encode({
+		const denoiseResult = await context.shared.getDenoiser(WebGPUDenoiser).encode({
 			scope: "ssgi",
 			encoder: context.encoder,
 			source: history.write,
@@ -667,10 +668,13 @@ export class WebGPUScreenSpaceGlobalIlluminationImplementation
 		}
 		await shared.ensureCommonResources();
 		await shared.getHiZBuilder().ensureResources();
-		await shared.getDenoiser().ensureResources();
+		await shared.getDenoiser(WebGPUDenoiser).ensureResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.load(
-				"webgpu.postprocess.ssgi"
+			const shader = await ShaderSource.loadFile(
+				() => import("../../shaders/webgpu/postprocess/ssgi.wgsl?raw"),
+				"webgpu.postprocess.ssgi",
+				"./webgpu/postprocess/ssgi.wgsl",
+				"postprocess",
 			);
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUSSGIShader",

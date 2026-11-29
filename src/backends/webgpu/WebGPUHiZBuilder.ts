@@ -42,7 +42,12 @@ export class WebGPUHiZBuilder {
 
 	public async ensureResources(): Promise<void> {
 		if (!this._module) {
-			const shader = await ShaderSource.load("webgpu.postprocess.hiz");
+			const shader = await ShaderSource.loadFile(
+				() => import("../../shaders/webgpu/postprocess/hiz.wgsl?raw"),
+				"webgpu.postprocess.hiz",
+				"./webgpu/postprocess/hiz.wgsl",
+				"postprocess",
+			);
 			this._module = await this._compute.createShaderModule({
 				label: "WebGPUHiZShader",
 				code: shader.source.code,

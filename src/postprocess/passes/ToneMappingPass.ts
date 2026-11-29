@@ -12,7 +12,7 @@ import {
 import type { WebGPUPostProcessServices } from "../../backends/webgpu/WebGPUPostProcessContracts";
 import type {
 	WebGLProgramCompiler,
-	WebGLProgramSlot,
+	WebGLFullscreenProgramSlot,
 } from "../../backends/webgl/WebGLProgramCompiler";
 import { ShaderSource } from "../../shaders/ShaderSource";
 import { PostProcessPass, type PostProcessPassConfig } from "../PostProcessPass";
@@ -31,6 +31,7 @@ import type { IRenderBackend } from "../../backends/IRenderBackend";
 import type { DisplayOutputState } from "../../rendering/DisplayOutput";
 import {
 	bindWebGLPostTarget,
+	webglPostProcessFragment,
 	resolveWebGLTarget,
 	resolveWebGPUTarget,
 	type EmptyOptions,
@@ -290,8 +291,11 @@ export class WebGPUToneMappingImplementation
 			this._resources.set(shared, resources);
 		}
 		if (!resources.module) {
-			const shader = await ShaderSource.load(
-				"webgpu.postprocess.toneMapping"
+			const shader = await ShaderSource.loadFile(
+				() => import("../../shaders/webgpu/postprocess/toneMapping.wgsl?raw"),
+				"webgpu.postprocess.toneMapping",
+				"./webgpu/postprocess/toneMapping.wgsl",
+				"postprocess",
 			);
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUToneMappingShader",
@@ -332,24 +336,24 @@ export class WebGLToneMappingImplementation
 		return WEBGL_VERSIONED_EXECUTION;
 	}
 	private _programCompiler: WebGLProgramCompiler | null = null;
-	private _programSlot: WebGLProgramSlot<WebGLToneMappingProgram> | null = null;
+	private _programSlot: WebGLFullscreenProgramSlot<WebGLToneMappingProgram> | null = null;
 
-	public warmup(context: WebGLToneMappingContext | undefined): void {
+	public async warmup(context: WebGLToneMappingContext | undefined): Promise<void> {
 		if (context) {
-			this._getProgramSlot(context.programCompiler).warmup();
+			await this._getProgramSlot(context.programCompiler).warmupAsync();
 		}
 	}
 
-	public execute(
+	public async execute(
 		_request: PostProcessPassRequest<EmptyOptions>,
 		context: WebGLToneMappingContext | undefined
-	): PostProcessPassResult {
+	): Promise<PostProcessPassResult> {
 		const target = resolveWebGLTarget(context);
 		if (!target) {
 			return { ran: false };
 		}
 		const gl = context.gl;
-		const program = this._getProgramSlot(context.programCompiler).tryGet();
+		const program = await this._getProgramSlot(context.programCompiler).tryGetAsync();
 		if (!program) {
 			return { ran: false };
 		}
@@ -388,15 +392,15 @@ export class WebGLToneMappingImplementation
 
 	private _getProgramSlot(
 		compiler: WebGLProgramCompiler
-	): WebGLProgramSlot<WebGLToneMappingProgram> {
+	): WebGLFullscreenProgramSlot<WebGLToneMappingProgram> {
 		if (this._programCompiler !== compiler) {
 			this._programSlot?.destroy();
 			this._programCompiler = compiler;
-			this._programSlot = compiler.createSlot({
+			this._programSlot = compiler.createFullscreenSlot({
 				label: "WebGLToneMappingProgram",
-				vertex: () => ShaderSource.get("webgl.part.presentVertex").source.code,
-				fragment: () =>
-					ShaderSource.get("webgl.part.toneMappingFragment").source.code,
+				fragment: webglPostProcessFragment(
+					"toneMappingFragment", () => import("../../shaders/webgl/postprocess/toneMappingFragment.glsl?raw"),
+				),
 				reflect: (gl, webglProgram) => ({
 					program: webglProgram,
 					uniforms: {

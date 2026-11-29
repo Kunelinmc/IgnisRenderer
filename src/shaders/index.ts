@@ -2,19 +2,17 @@ export {
 	ShaderSource,
 	type ShaderSourceCacheBucketStats,
 	type ShaderSourceCacheStats,
-	type ShaderSourceKey,
+	type ShaderDefinition,
+	shaderFile,
+	shaderComposition,
+	type RawShaderImporter,
 	type ShaderSourceParams,
 	type ShaderSourceRequest,
 	type ShaderSourceResult,
-	type ShaderSourceSyncKey,
 	type WebGLSceneLightLimits,
 	type ShaderModuleSourceArtifact,
 	type ShaderProgramSourceArtifact,
 	type ShaderSourceArtifact,
-	type WebGLShaderPart,
-	type WebGPUPostProcessShaderPart,
-	type WebGPUSceneShaderPart,
-	type WebGPUUtilityShaderPart,
 } from "./ShaderSource";
 export * from "./software/types";
 export * from "./software/BaseEvaluator";

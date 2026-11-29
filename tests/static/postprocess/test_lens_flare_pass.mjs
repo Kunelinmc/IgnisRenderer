@@ -5,7 +5,7 @@ import { createWebGPUComputeFacade } from "../../../src/backends/webgpu/ComputeF
 import { WebGPUPostProcessRuntime } from "../../../src/backends/webgpu/WebGPUPostProcessRuntime.ts";
 import { createPostProcessResourceAccessor } from "../../../src/postprocess/PostProcessResourceAccessor.ts";
 import { resolvePostProcessResourceDescriptor } from "../../../src/postprocess/resourceDescriptors.ts";
-import { ShaderSource } from "../../../src/shaders/ShaderSource.ts";
+import shaderCode from "../../../src/shaders/webgpu/postprocess/lensFlare.wgsl?raw";
 import { compileWGSLMath } from "../../helpers/wgsl-math.mjs";
 import { createPostProcessTestImplementations } from "../../helpers/postprocess.mjs";
 import { FakeBackend, FakeEncoder, assertClose } from "../../helpers/webgpu_postprocess_runtime_test_helpers.mjs";
@@ -202,8 +202,7 @@ async function testSkipInvalidationResizeAndTinyTargets() {
 	h.runtime.destroy();
 }
 
-async function loadOpticalMath() {
-	const shader = await ShaderSource.load("webgpu.postprocess.lensFlare");
+function loadOpticalMath() {
 	const functionNames = [
 		"flareThresholdWeight", "flareGhostUv", "flareHaloOffset", "flareUvValid",
 		"flareEdgeWeight", "flareComposite", "flareExtract", "flareGhostSourceScale",
@@ -212,14 +211,14 @@ async function loadOpticalMath() {
 		"flareHaloWeight",
 	];
 	// Interpret the shader's pure math, excluding texture operations and uniforms.
-	const source = [...shader.source.code.matchAll(/fn\s+(\w+)\s*\([^)]*\)\s*->[^{}]+\{[^{}]*\}/g)]
+	const source = [...shaderCode.matchAll(/fn\s+(\w+)\s*\([^)]*\)\s*->[^{}]+\{[^{}]*\}/g)]
 		.filter((match) => functionNames.includes(match[1]))
 		.map((match) => match[0]).join("\n");
 	return compileWGSLMath(source, functionNames);
 }
 
 async function testShaderHighlightAndOpticalMath() {
-	const math = await loadOpticalMath();
+	const math = loadOpticalMath();
 	assert.equal(math.flareThresholdWeight(0, 0, 0), 0);
 	assert.equal(math.flareThresholdWeight(0.4, 1, 0.5), 0);
 	assert.equal(math.flareThresholdWeight(1, 1, 0), 0, "zero knee must use a hard threshold");
@@ -275,7 +274,7 @@ async function testShaderHighlightAndOpticalMath() {
 }
 
 async function testApertureImpulseContinuity() {
-	const math = await loadOpticalMath();
+	const math = loadOpticalMath();
 	for (const [height, downsample, radius] of [[1080, 1, 0.035], [2160, 4, 0.08]]) {
 		const radiusPixels = radius * height / downsample;
 		const sigma = math.flareApertureSigma(radiusPixels);

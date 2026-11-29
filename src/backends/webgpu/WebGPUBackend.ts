@@ -1,4 +1,5 @@
 /// <reference types="@webgpu/types" />
+import { backendPreload, profileSources, WEBGPU_SHADER_MANIFEST } from "../../shaders/webgpu/sources";
 import type {
 	IRenderBackend,
 	BackendCapabilities,
@@ -82,7 +83,6 @@ import {
 	createShaderDirectiveProfileFromManifest,
 	prepareShaderDirectiveProfileBase,
 } from "../../shaders/ShaderManifest";
-import { WEBGPU_SHADER_MANIFEST } from "../../shaders/webgpu/sources";
 import {
 	MAX_AREA_LIGHTS,
 	MAX_DIRECTIONAL_LIGHTS,
@@ -477,9 +477,9 @@ export class WebGPUBackend implements IRenderBackend {
 				Promise.resolve(this._shaderProfileBase)
 			:	prepareShaderDirectiveProfileBase(
 					WEBGPU_SHADER_MANIFEST,
-					(key) => ShaderSource.load(key),
+					(key) => ShaderSource.load(profileSources[key]),
 				),
-			ShaderSource.prepare("webgpu.utility.mipmapBlit"),
+			ShaderSource.prepareMany(backendPreload),
 		]);
 		this._shaderProfileBase = profileBase;
 		this._assertLifecycleOperation(epoch, expectedState, "prepare WebGPU shaders");

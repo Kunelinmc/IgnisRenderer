@@ -1,4 +1,12 @@
 import {
+	WEBGPU_SHADER_MANIFEST,
+	profileSources as webgpuProfileSources,
+} from "../../../src/shaders/webgpu/sources.ts";
+import {
+	WEBGL_SHADER_MANIFEST,
+	profileSources as webglProfileSources,
+} from "../../../src/shaders/webgl/sources.ts";
+import {
 	MAX_AREA_LIGHTS,
 	MAX_CLUSTER_LIGHTS_PER_FRAGMENT,
 	MAX_DIRECTIONAL_LIGHTS,
@@ -16,14 +24,12 @@ import {
 	createShaderDirectiveProfileFromManifest,
 	prepareShaderDirectiveProfileBase,
 } from "../../../src/shaders/ShaderManifest.ts";
-import { WEBGL_SHADER_MANIFEST } from "../../../src/shaders/webgl/sources.ts";
-import { WEBGPU_SHADER_MANIFEST } from "../../../src/shaders/webgpu/sources.ts";
 
 export const WEBGL_TEST_PROFILE = createShaderDirectiveProfileFromManifest(
 	WEBGL_SHADER_MANIFEST,
 	await prepareShaderDirectiveProfileBase(
 		WEBGL_SHADER_MANIFEST,
-		(key) => ShaderSource.load(key),
+		(key) => ShaderSource.load(webglProfileSources[key]),
 	),
 	{
 		maxDirectionalLights: MAX_DIRECTIONAL_LIGHTS,
@@ -39,7 +45,7 @@ export const WEBGPU_TEST_PROFILE = createShaderDirectiveProfileFromManifest(
 	WEBGPU_SHADER_MANIFEST,
 	await prepareShaderDirectiveProfileBase(
 		WEBGPU_SHADER_MANIFEST,
-		(key) => ShaderSource.load(key),
+		(key) => ShaderSource.load(webgpuProfileSources[key]),
 	),
 	{
 		maxDirectionalLights: MAX_DIRECTIONAL_LIGHTS,

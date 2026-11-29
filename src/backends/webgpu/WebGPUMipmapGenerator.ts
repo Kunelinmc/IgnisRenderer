@@ -1,3 +1,4 @@
+import { webgpuUtilityMipmapBlitShader } from "../../shaders/webgpu/sources";
 import type { WebGPUResourceManager } from "./WebGPUResourceManager";
 import type { TextureFilter } from "../../core/Texture";
 import { ShaderSource } from "../../shaders/ShaderSource";
@@ -229,7 +230,7 @@ export class WebGPUMipmapGenerator {
 		const creationPromise = this._backend
 			.createShaderModule({
 				label: "WebGPUMipmapShader",
-				code: ShaderSource.getSync("webgpu.utility.mipmapBlit").source.code,
+				code: ShaderSource.getSync(webgpuUtilityMipmapBlitShader).source.code,
 				language: "wgsl",
 				stage: "unknown",
 				sourceKind: "unknown",

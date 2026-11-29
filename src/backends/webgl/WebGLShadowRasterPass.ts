@@ -1,3 +1,4 @@
+import { webglShadowDepthShader, webglShadowTransmittanceShader } from "../../shaders/webgl/sources";
 import { resolveMaterialShadowTransmittance } from "../../materials/transparency";
 import { Matrix4 } from "../../maths/Matrix4";
 import type { DrawSubmission } from "../../pipeline/types";
@@ -542,7 +543,7 @@ function getShadowSource(
 	stage: "vertex" | "fragment",
 ): string {
 	const [skinProfile, morphPosition] = key.split(":") as [WebGLSkinProfile, string];
-	const artifact = ShaderSource.get(`webgl.shadow.${kind}`, {
+	const artifact = ShaderSource.get(kind === "depth" ? webglShadowDepthShader : webglShadowTransmittanceShader, {
 		specialization: {
 			skinProfile,
 			morphPosition: morphPosition === "1",

@@ -519,7 +519,13 @@ export class WebGPUParticleRenderResources implements WebGPUParticleBillboardRen
 		sampleCount: number,
 	): Promise<void> {
 		if (!this._particleShaderModule) {
-			const shader = await ShaderSource.load("webgpu.particle");
+			const shader = await ShaderSource.loadFile(
+				() => import("../../shaders/webgpu/particles/render.wgsl?raw"),
+				"webgpu.particle",
+				"./webgpu/particles/render.wgsl",
+				"particle",
+				"fixed.particle",
+			);
 			this._particleShaderModule = await this._backend.createShaderModule({
 				label: "WebGPUParticleShader",
 				code: shader.source.code,

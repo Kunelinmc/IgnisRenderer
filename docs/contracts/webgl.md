@@ -483,10 +483,26 @@ This document defines the current WebGL backend lifecycle, frame graph, resource
   cooperative source-preparation yields; idle scheduling and custom budgets
   must reach that work. Source preparation must recheck cancellation after
   asynchronous preparation and yields before starting another source unit.
+- Backend initialization must prepare the fixed sources required by its core
+  rendering paths. Optional post-process fragments must load on demand through
+  their fullscreen program slots.
 - Fixed WebGL programs must be owned by the feature runtime or pass that
   executes them through context-scoped program slots. The scene program
   repository may own only built-in, custom-material, and depth-prepass scene
   program caches.
+- `WebGLProgramCompiler.createSlot()` requires explicit vertex and fragment
+  sources. `createFullscreenSlot({ label, fragment, reflect })` must supply
+  the shared fullscreen-triangle vertex shader, which outputs `vec2 vUv`.
+  A scene-color copy must pass `webglPartCopyFragmentShader` as its fragment
+  and bind the input texture to the sampler `uSourceMap`.
+- Fullscreen slots must use the normal slot lifecycle. Registration
+  must defer source loading. For a named WebGL shader file, `warmupAsync()`
+  and `tryGetAsync()` must prepare the shared vertex and the selected fragment
+  through `ShaderSource` before issuing compilation. A callback may instead
+  supply fragment text or a source descriptor. `tryGetAsync()` may return
+  `null` while the GPU program is pending. Synchronous slot operations require
+  prepared sources. Destroying or invalidating a slot during a pending load
+  must prevent that request from issuing compilation.
 - `WebGLTransparencyRuntime` must own the copy and OIT resolve program slots,
   while its colocated `WebGLTransparencyWarmupContributor` adapter must own the
   plan-dependent selection of their warmup tasks. The contributor must not own

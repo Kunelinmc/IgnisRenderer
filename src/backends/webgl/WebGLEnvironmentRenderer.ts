@@ -1,3 +1,4 @@
+import { webglPartEnvironmentVertexShader, webglPartEnvironmentFragmentShader } from "../../shaders/webgl/sources";
 import { CameraType } from "../../cameras/Camera";
 import type { FrameContext } from "../../pipeline/types";
 import { ShaderSource } from "../../shaders/ShaderSource";
@@ -48,8 +49,8 @@ export class WebGLEnvironmentRenderer implements WebGLProgramWarmupContributor {
 		this._host = host;
 		this._program = host.programCompiler.createSlot({
 			label: "WebGLEnvironmentProgram",
-			vertex: () => ShaderSource.get("webgl.part.environmentVertex").source.code,
-			fragment: () => ShaderSource.get("webgl.part.environmentFragment").source.code,
+			vertex: () => ShaderSource.get(webglPartEnvironmentVertexShader).source.code,
+			fragment: () => ShaderSource.get(webglPartEnvironmentFragmentShader).source.code,
 			reflect: (gl, program) => ({
 				program,
 				uniforms: {

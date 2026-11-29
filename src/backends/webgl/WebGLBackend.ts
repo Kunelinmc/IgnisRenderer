@@ -1,3 +1,4 @@
+import { webglShadowDepthShader, webglShadowTransmittanceShader, backendPreload, profileSources, WEBGL_SHADER_MANIFEST } from "../../shaders/webgl/sources";
 import {
 	PARTICLE_SIM_DELTA_TIME_SECONDS_KEY,
 	type DrawPacket,
@@ -51,7 +52,6 @@ import {
 	createShaderDirectiveProfileFromManifest,
 	prepareShaderDirectiveProfileBase,
 } from "../../shaders/ShaderManifest";
-import { WEBGL_SHADER_MANIFEST } from "../../shaders/webgl/sources";
 import {
 	addWarmupPhase,
 	buildWarmupPlan,
@@ -255,21 +255,18 @@ export class WebGLBackend implements IRenderBackend {
 		const [profileBase] = await Promise.all([
 			prepareShaderDirectiveProfileBase(
 				WEBGL_SHADER_MANIFEST,
-				(key) => ShaderSource.load(key),
+				(key) => ShaderSource.load(profileSources[key]),
 			),
 			ShaderSource.prepareMany([
-				...WEBGL_SHADER_MANIFEST.preloadGroups.backendInit.map(
-					(key) => ({ key }),
-				),
-				{ key: "webgl.scene" as const },
+				...backendPreload,
 				...(["static", "skin4", "skin8"] as const).flatMap(
 					(skinProfile) => [false, true].flatMap((morphPosition) => [
 						{
-							key: "webgl.shadow.depth" as const,
+							source: webglShadowDepthShader,
 							params: { specialization: { skinProfile, morphPosition } },
 						},
 						{
-							key: "webgl.shadow.transmittance" as const,
+							source: webglShadowTransmittanceShader,
 							params: { specialization: { skinProfile, morphPosition } },
 						},
 					]),

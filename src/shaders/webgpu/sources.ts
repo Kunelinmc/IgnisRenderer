@@ -1,18 +1,13 @@
+import readMipmapBlitSource from "#sync-shader/webgpu/mipmapBlit";
+
+import { shaderComposition, shaderFile, syncShaderFile } from "../ShaderSource";
 import {
-	createShaderModuleGroup,
+	createShaderDirectiveModules,
+	indexShaderDirectiveFiles,
 	mapShaderManifestEntries,
 	type ShaderBackendManifest,
 	type ShaderSourceNode,
 } from "../ShaderManifest";
-
-export type WebGPUSceneShaderPart = keyof typeof WEBGPU_SCENE_SHADER_FILES;
-export type WebGPUPostProcessShaderPart = keyof typeof WEBGPU_POST_PROCESS_SHADER_FILES;
-export type WebGPUShadowShaderPart = keyof typeof WEBGPU_SHADOW_SHADER_FILES;
-export type WebGPUUtilityShaderPart = keyof typeof WEBGPU_UTILITY_SHADER_FILES;
-export type WebGPUDirectiveShaderPart = keyof typeof WEBGPU_DIRECTIVE_SHADER_FILES;
-
-const WEBGPU_POST_PROCESS_PARTS_USING_SHARED_LIGHT_DATA =
-	new Set<WebGPUPostProcessShaderPart>(["ssr", "volumetric"]);
 
 const WEBGPU_SCENE_SHADER_FILES = {
 	lightData: "./webgpu/common/lightData.wgsl",
@@ -26,209 +21,219 @@ const WEBGPU_SCENE_SHADER_FILES = {
 	fragmentSingleTarget: "./webgpu/scene/fragmentSingleTarget.wgsl",
 } as const satisfies Record<string, string>;
 
-const WEBGPU_POST_PROCESS_SHADER_FILES = {
-	ssao: "./webgpu/postprocess/ssao.wgsl",
-	ssgi: "./webgpu/postprocess/ssgi.wgsl",
-	denoise: "./webgpu/postprocess/denoise.wgsl",
-	taa: "./webgpu/postprocess/taa.wgsl",
-	hiz: "./webgpu/postprocess/hiz.wgsl",
-	ssr: "./webgpu/postprocess/ssr.wgsl",
-	screenSpaceRefractions: "./webgpu/postprocess/ssrf.wgsl",
-	volumetric: "./webgpu/postprocess/volumetric.wgsl",
-	fog: "./webgpu/postprocess/fog.wgsl",
-	motionBlur: "./webgpu/postprocess/motionBlur.wgsl",
-	dof: "./webgpu/postprocess/dof.wgsl",
-	bloom: "./webgpu/postprocess/bloom.wgsl",
-	lensFlare: "./webgpu/postprocess/lensFlare.wgsl",
-	gamma: "./webgpu/postprocess/gamma.wgsl",
-	toneMapping: "./webgpu/postprocess/toneMapping.wgsl",
-	colorFilter: "./webgpu/postprocess/colorFilter.wgsl",
-	fxaa: "./webgpu/postprocess/fxaa.wgsl",
-	sobelNormal: "./webgpu/postprocess/sobelNormal.wgsl",
-} as const satisfies Record<string, string>;
-
-const WEBGPU_SHADOW_SHADER_FILES = {
-	depth: "./webgpu/shadow/depth.wgsl",
-} as const satisfies Record<string, string>;
-
-const WEBGPU_UTILITY_SHADER_FILES = {
-	planarReflectionComposite: "./webgpu/utility/planarReflectionComposite.wgsl",
-	present: "./webgpu/utility/present.wgsl",
-	colorDirtyClear: "./webgpu/utility/colorDirtyClear.wgsl",
-	depthDirtyClear: "./webgpu/utility/depthDirtyClear.wgsl",
-	oitResolve: "./webgpu/utility/oitResolve.wgsl",
-	occlusionCulling: "./webgpu/utility/occlusionCulling.wgsl",
-	mipmapBlit: { path: "./webgpu/utility/mipmapBlit.wgsl", sync: true },
-} as const;
-
-const WEBGPU_FIXED_SHADER_FILES = {
-	environment: "./webgpu/environment/background.wgsl",
-	particle: "./webgpu/particles/render.wgsl",
-	particleSimulation: "./webgpu/particles/simulation.wgsl",
-	clusteredLightingCull: "./webgpu/lighting/clusteredLightingCull.wgsl",
-	iblPrefilter: "./webgpu/environment/iblPrefilter.wgsl",
-} as const satisfies Record<string, string>;
-
-const WEBGPU_DIRECTIVE_SHADER_FILES = {
-	animation: "./webgpu/common/animation.wgsl",
-	frameCamera: "./webgpu/common/frameCamera.wgsl",
-	frameUniforms: "./webgpu/common/frameUniforms.wgsl",
-	constants: "./webgpu/directives/constants.wgsl",
-	srgb: "./webgpu/directives/srgb.wgsl",
-	lumaWeights: "./webgpu/directives/lumaWeights.wgsl",
-	lumaCommon: "./webgpu/directives/lumaCommon.wgsl",
-} as const satisfies Record<string, string>;
-
-const asset = <const T extends string>(id: T) => ({ asset: id });
 const concat = (
 	ids: readonly string[],
 	fallbackSourcePath: string,
 ): ShaderSourceNode => ({
-	concat: ids.map(asset),
+	concat: ids.map((asset) => ({ asset })),
 	fallbackSourcePath,
 });
 
-const sceneModules = createShaderModuleGroup(
-	WEBGPU_SCENE_SHADER_FILES, "scene.", "webgpu.scene.part.", "builtin-scene",
-);
-const shadowModules = createShaderModuleGroup(
-	WEBGPU_SHADOW_SHADER_FILES, "shadow.", "webgpu.shadow.", "shadow",
-);
-const utilityModules = createShaderModuleGroup(
-	WEBGPU_UTILITY_SHADER_FILES, "utility.", "webgpu.utility.", "unknown",
-);
-const directiveModules = createShaderModuleGroup(
-	WEBGPU_DIRECTIVE_SHADER_FILES, "directive.", "webgpu.directive.", "unknown",
-);
+function createWebGPUCompositions() {
+	const sceneAssets = mapShaderManifestEntries(
+		WEBGPU_SCENE_SHADER_FILES, "scene.", (path) => ({ path }),
+	);
 
-const assets = {
-	...sceneModules.assets,
-	...mapShaderManifestEntries(WEBGPU_POST_PROCESS_SHADER_FILES, "postprocess.",
-		(path) => ({ path })),
-	...shadowModules.assets,
-	...utilityModules.assets,
-	...directiveModules.assets,
-	...mapShaderManifestEntries(WEBGPU_FIXED_SHADER_FILES, "fixed.", (path) => ({ path })),
-	"scene.depthPrepass": { path: "./webgpu/scene/depthPrepass.wgsl" },
-	"scene.shadowVisibility": { path: "./webgpu/common/shadowVisibility.wgsl" },
-} as const;
+	const assets = {
+		...sceneAssets,
+		"scene.shadowVisibility": { path: "./webgpu/common/shadowVisibility.wgsl" },
+		"fixed.environment": { path: "./webgpu/environment/background.wgsl" },
+		"fixed.clusteredLightingCull": { path: "./webgpu/lighting/clusteredLightingCull.wgsl" },
+		"postprocess.ssr": { path: "./webgpu/postprocess/ssr.wgsl" },
+		"postprocess.volumetric": { path: "./webgpu/postprocess/volumetric.wgsl" },
+	} as const;
 
-const sources = {
-	...sceneModules.sources,
-	...shadowModules.sources,
-	...utilityModules.sources,
-	...directiveModules.sources,
-	...mapShaderManifestEntries(WEBGPU_POST_PROCESS_SHADER_FILES, "webgpu.postprocess.",
-		(_path, part) => ({
+	const sources = {
+		"webgpu.postprocess.ssr": {
 			kind: "module",
 			sourceKind: "postprocess",
+			source: concat(["scene.lightData", "postprocess.ssr"], "<webgpu-postprocess-part>"),
+		},
+		"webgpu.postprocess.volumetric": {
+			kind: "module",
+			sourceKind: "postprocess",
+			source: concat(["scene.lightData", "postprocess.volumetric"], "<webgpu-postprocess-part>"),
+		},
+		"webgpu.scene": {
+			kind: "module",
+			sourceKind: "builtin-scene",
 			source: concat(
-				WEBGPU_POST_PROCESS_PARTS_USING_SHARED_LIGHT_DATA.has(part) ?
-					["scene.lightData", `postprocess.${part}`] : [`postprocess.${part}`],
-				"<webgpu-postprocess-part>",
+				[...Object.keys(sceneAssets), "scene.shadowVisibility"],
+				"<webgpu-scene-part>",
 			),
-		} as const)),
-	"webgpu.scene.depth": {
-		kind: "module",
-		sourceKind: "builtin-scene",
-		source: asset("scene.depthPrepass"),
-	},
-	"webgpu.scene": {
-		kind: "module",
-		sourceKind: "builtin-scene",
-		source: concat(
-			[...Object.keys(sceneModules.assets), "scene.shadowVisibility"],
-			"<webgpu-scene-part>",
-		),
-	},
-	"webgpu.environment": {
-		kind: "module",
-		sourceKind: "builtin-environment",
-		source: concat(["scene.lightData", "fixed.environment"], "<webgpu-shared-light-data-part>"),
-	},
-	"webgpu.particle": {
-		kind: "module",
-		sourceKind: "particle",
-		source: asset("fixed.particle"),
-	},
-	"webgpu.particleSimulation": {
-		kind: "module",
-		sourceKind: "particle",
-		source: asset("fixed.particleSimulation"),
-	},
-	"webgpu.clusteredLightingCull": {
-		kind: "module",
-		sourceKind: "clustered",
-		source: concat(
-			["scene.lightData", "fixed.clusteredLightingCull"],
-			"<webgpu-shared-light-data-part>",
-		),
-	},
-	"webgpu.iblPrefilter": {
-		kind: "module",
-		sourceKind: "builtin-environment",
-		source: asset("fixed.iblPrefilter"),
-	},
-} as const;
+		},
+		"webgpu.environment": {
+			kind: "module",
+			sourceKind: "builtin-environment",
+			source: concat(["scene.lightData", "fixed.environment"], "<webgpu-shared-light-data-part>"),
+		},
+		"webgpu.clusteredLightingCull": {
+			kind: "module",
+			sourceKind: "clustered",
+			source: concat(
+				["scene.lightData", "fixed.clusteredLightingCull"],
+				"<webgpu-shared-light-data-part>",
+			),
+		},
+	} as const;
 
-export const WEBGPU_SHADER_MANIFEST = {
-	backend: "webgpu",
-	language: "wgsl",
-	assets,
-	sources,
-	preloadGroups: {
-		backendInit: ["webgpu.utility.mipmapBlit"],
-	},
-	profile: {
-		baseId: "ignis/webgpu-profile-base",
-		revision: 1,
-		includes: [
-			{ id: "ignis/webgpu/animation.wgsl", source: "webgpu.directive.animation" },
-			{ id: "ignis/webgpu/frame-camera.wgsl", source: "webgpu.directive.frameCamera" },
-			{ id: "ignis/webgpu/frame-uniforms.wgsl", source: "webgpu.directive.frameUniforms" },
-			{ id: "ignis/webgpu/constants-base.wgsl", source: "webgpu.directive.constants" },
-			{ id: "ignis/color/srgb.wgsl", source: "webgpu.directive.srgb" },
-			{ id: "ignis/postprocess/luma-weights.wgsl", source: "webgpu.directive.lumaWeights" },
-			{ id: "ignis/postprocess/luma-common.wgsl", source: "webgpu.directive.lumaCommon" },
-		],
-		overlay: {
-			id: "ignis/webgpu-instance-overlay",
-			includeId: "ignis/webgpu/constants.wgsl",
-			sourcePath: "runtime://ignis/includes/wgsl/webgpu/constants.wgsl",
-			baseInclude: "ignis/webgpu/constants-base",
-			parameters: {
-				type: "record",
-				fields: Object.fromEntries(
-					[
-						"maxDirectionalLights", "maxPointLights", "maxSpotLights",
-						"maxAreaLights", "maxLocalLightProbes", "maxReflectionProbes",
-						"shCoefficientCount", "textureSlotCount",
-					].map((name) => [name, { type: "integer", required: true, min: 0 }]),
-				),
-			},
-			defines: {
-				__WEBGPU_MAX_DIRECTIONAL_LIGHTS__: { parameter: "maxDirectionalLights" },
-				__WEBGPU_MAX_POINT_LIGHTS__: { parameter: "maxPointLights" },
-				__WEBGPU_MAX_SPOT_LIGHTS__: { parameter: "maxSpotLights" },
-				__WEBGPU_MAX_AREA_LIGHTS__: { parameter: "maxAreaLights" },
-				__WEBGPU_MAX_LOCAL_LIGHT_PROBES__: { parameter: "maxLocalLightProbes" },
-				__WEBGPU_MAX_LOCAL_LIGHT_PROBES__u: { parameter: "maxLocalLightProbes" },
-				__WEBGPU_MAX_REFLECTION_PROBES__: { parameter: "maxReflectionProbes" },
-				__WEBGPU_SH_COEFFICIENT_COUNT__: { parameter: "shCoefficientCount" },
-				__WEBGPU_LOCAL_LIGHT_PROBE_COEFFICIENT_COUNT__: {
-					multiply: [{ parameter: "maxLocalLightProbes" }, { parameter: "shCoefficientCount" }],
+	return { backend: "webgpu", language: "wgsl", assets, sources } as const;
+}
+
+const WEBGPU_COMPOSITION_MANIFEST = /* @__PURE__ */ createWebGPUCompositions();
+
+export const webgpuDirectiveAnimationShader = /* @__PURE__ */ shaderFile(
+	"webgpu.directive.animation", "./webgpu/common/animation.wgsl",
+	() => import("./common/animation.wgsl?raw"),
+);
+
+export const webgpuDirectiveConstantsShader = /* @__PURE__ */ shaderFile(
+	"webgpu.directive.constants", "./webgpu/directives/constants.wgsl",
+	() => import("./directives/constants.wgsl?raw"),
+);
+
+export const webgpuDirectiveFrameCameraShader = /* @__PURE__ */ shaderFile(
+	"webgpu.directive.frameCamera", "./webgpu/common/frameCamera.wgsl",
+	() => import("./common/frameCamera.wgsl?raw"),
+);
+
+export const webgpuDirectiveFrameUniformsShader = /* @__PURE__ */ shaderFile(
+	"webgpu.directive.frameUniforms", "./webgpu/common/frameUniforms.wgsl",
+	() => import("./common/frameUniforms.wgsl?raw"),
+);
+
+export const webgpuDirectiveLumaCommonShader = /* @__PURE__ */ shaderFile(
+	"webgpu.directive.lumaCommon", "./webgpu/directives/lumaCommon.wgsl",
+	() => import("./directives/lumaCommon.wgsl?raw"),
+);
+
+export const webgpuDirectiveLumaWeightsShader = /* @__PURE__ */ shaderFile(
+	"webgpu.directive.lumaWeights", "./webgpu/directives/lumaWeights.wgsl",
+	() => import("./directives/lumaWeights.wgsl?raw"),
+);
+
+export const webgpuDirectiveSrgbShader = /* @__PURE__ */ shaderFile(
+	"webgpu.directive.srgb", "./webgpu/directives/srgb.wgsl",
+	() => import("./directives/srgb.wgsl?raw"),
+);
+
+const directiveEntries = [
+	{ id: "ignis/webgpu/animation.wgsl", file: webgpuDirectiveAnimationShader },
+	{ id: "ignis/webgpu/frame-camera.wgsl", file: webgpuDirectiveFrameCameraShader },
+	{ id: "ignis/webgpu/frame-uniforms.wgsl", file: webgpuDirectiveFrameUniformsShader },
+	{ id: "ignis/webgpu/constants-base.wgsl", file: webgpuDirectiveConstantsShader },
+	{ id: "ignis/color/srgb.wgsl", file: webgpuDirectiveSrgbShader },
+	{ id: "ignis/postprocess/luma-weights.wgsl", file: webgpuDirectiveLumaWeightsShader },
+	{ id: "ignis/postprocess/luma-common.wgsl", file: webgpuDirectiveLumaCommonShader },
+] as const;
+
+export const profileSources = /* @__PURE__ */ indexShaderDirectiveFiles(directiveEntries);
+
+function createWebGPUShaderManifest() {
+	const directives = createShaderDirectiveModules(directiveEntries);
+	const sources = { ...WEBGPU_COMPOSITION_MANIFEST.sources, ...directives.sources };
+	return {
+		...WEBGPU_COMPOSITION_MANIFEST,
+		assets: { ...WEBGPU_COMPOSITION_MANIFEST.assets, ...directives.assets },
+		sources,
+		profile: {
+			baseId: "ignis/webgpu-profile-base",
+			revision: 1,
+			includes: directives.includes,
+			overlay: {
+				id: "ignis/webgpu-instance-overlay",
+				includeId: "ignis/webgpu/constants.wgsl",
+				sourcePath: "runtime://ignis/includes/wgsl/webgpu/constants.wgsl",
+				baseInclude: "ignis/webgpu/constants-base",
+				parameters: {
+					type: "record",
+					fields: Object.fromEntries(
+						[
+							"maxDirectionalLights", "maxPointLights", "maxSpotLights",
+							"maxAreaLights", "maxLocalLightProbes", "maxReflectionProbes",
+							"shCoefficientCount", "textureSlotCount",
+						].map((name) => [name, { type: "integer", required: true, min: 0 }]),
+					),
 				},
-				__WEBGPU_TEXTURE_SLOT_COUNT__: { parameter: "textureSlotCount" },
-				__WEBGPU_FRAME_DIRECTIONAL_LIGHT_VEC4_COUNT__: {
-					multiply: [{ parameter: "maxDirectionalLights" }, { literal: 2 }],
-				},
-				__WEBGPU_FRAME_POINT_LIGHT_VEC4_COUNT__: {
-					multiply: [{ parameter: "maxPointLights" }, { literal: 2 }],
-				},
-				__WEBGPU_FRAME_SPOT_LIGHT_VEC4_COUNT__: {
-					multiply: [{ parameter: "maxSpotLights" }, { literal: 3 }],
+				defines: {
+					__WEBGPU_MAX_DIRECTIONAL_LIGHTS__: { parameter: "maxDirectionalLights" },
+					__WEBGPU_MAX_POINT_LIGHTS__: { parameter: "maxPointLights" },
+					__WEBGPU_MAX_SPOT_LIGHTS__: { parameter: "maxSpotLights" },
+					__WEBGPU_MAX_AREA_LIGHTS__: { parameter: "maxAreaLights" },
+					__WEBGPU_MAX_LOCAL_LIGHT_PROBES__: { parameter: "maxLocalLightProbes" },
+					__WEBGPU_MAX_LOCAL_LIGHT_PROBES__u: { parameter: "maxLocalLightProbes" },
+					__WEBGPU_MAX_REFLECTION_PROBES__: { parameter: "maxReflectionProbes" },
+					__WEBGPU_SH_COEFFICIENT_COUNT__: { parameter: "shCoefficientCount" },
+					__WEBGPU_LOCAL_LIGHT_PROBE_COEFFICIENT_COUNT__: {
+						multiply: [{ parameter: "maxLocalLightProbes" }, { parameter: "shCoefficientCount" }],
+					},
+					__WEBGPU_TEXTURE_SLOT_COUNT__: { parameter: "textureSlotCount" },
+					__WEBGPU_FRAME_DIRECTIONAL_LIGHT_VEC4_COUNT__: {
+						multiply: [{ parameter: "maxDirectionalLights" }, { literal: 2 }],
+					},
+					__WEBGPU_FRAME_POINT_LIGHT_VEC4_COUNT__: {
+						multiply: [{ parameter: "maxPointLights" }, { literal: 2 }],
+					},
+					__WEBGPU_FRAME_SPOT_LIGHT_VEC4_COUNT__: {
+						multiply: [{ parameter: "maxSpotLights" }, { literal: 3 }],
+					},
 				},
 			},
 		},
+	} as const satisfies ShaderBackendManifest<typeof sources>;
+}
+
+export const WEBGPU_SHADER_MANIFEST = /* @__PURE__ */ createWebGPUShaderManifest();
+
+const loadSceneLightData = () => import("./common/lightData.wgsl?raw");
+
+export const webgpuClusteredLightingCullShader = /* @__PURE__ */ shaderComposition(
+	WEBGPU_COMPOSITION_MANIFEST, "webgpu.clusteredLightingCull", {
+		"scene.lightData": loadSceneLightData,
+		"fixed.clusteredLightingCull": () => import("./lighting/clusteredLightingCull.wgsl?raw"),
 	},
-} as const satisfies ShaderBackendManifest<typeof sources>;
+);
+
+export const webgpuEnvironmentShader = /* @__PURE__ */ shaderComposition(
+	WEBGPU_COMPOSITION_MANIFEST, "webgpu.environment", {
+		"scene.lightData": loadSceneLightData,
+		"fixed.environment": () => import("./environment/background.wgsl?raw"),
+	},
+);
+
+export const webgpuPostprocessSsrShader = /* @__PURE__ */ shaderComposition(
+	WEBGPU_COMPOSITION_MANIFEST, "webgpu.postprocess.ssr", {
+		"scene.lightData": loadSceneLightData,
+		"postprocess.ssr": () => import("./postprocess/ssr.wgsl?raw"),
+	},
+);
+
+export const webgpuPostprocessVolumetricShader = /* @__PURE__ */ shaderComposition(
+	WEBGPU_COMPOSITION_MANIFEST, "webgpu.postprocess.volumetric", {
+		"scene.lightData": loadSceneLightData,
+		"postprocess.volumetric": () => import("./postprocess/volumetric.wgsl?raw"),
+	},
+);
+
+export const webgpuSceneShader = /* @__PURE__ */ shaderComposition(
+	WEBGPU_COMPOSITION_MANIFEST, "webgpu.scene", {
+		"scene.lightData": loadSceneLightData,
+		"scene.constants": () => import("./common/constants.wgsl?raw"),
+		"scene.definitions": () => import("./common/definitions.wgsl?raw"),
+		"scene.utils": () => import("./common/utils.wgsl?raw"),
+		"scene.vertexStage": () => import("./scene/vertexStage.wgsl?raw"),
+		"scene.fragmentPrelude": () => import("./scene/fragmentPrelude.wgsl?raw"),
+		"scene.fragmentPhong": () => import("./scene/fragmentPhong.wgsl?raw"),
+		"scene.fragmentPbr": () => import("./scene/fragmentPbr.wgsl?raw"),
+		"scene.fragmentSingleTarget": () => import("./scene/fragmentSingleTarget.wgsl?raw"),
+		"scene.shadowVisibility": () => import("./common/shadowVisibility.wgsl?raw"),
+	},
+);
+
+export const webgpuUtilityMipmapBlitShader = /* @__PURE__ */ syncShaderFile(
+	"webgpu.utility.mipmapBlit", "./webgpu/utility/mipmapBlit.wgsl", readMipmapBlitSource,
+);
+
+export const backendPreload = [
+	{ source: webgpuUtilityMipmapBlitShader },
+] as const;

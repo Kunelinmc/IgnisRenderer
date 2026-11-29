@@ -5,6 +5,58 @@ IgnisRenderer consumers and contributors. Completed implementation history that
 does not require an action is retained in Git rather than in the documentation
 tree.
 
+## Built-in Shader Sources
+
+For code importing the shader submodule directly, pass a shader definition to
+`ShaderSource.load()`, `prepare()`, `get()`, `has()`, and `getIdentity()`
+in place of the former string key. Batch entries change from `{ key, params }`
+to `{ source, params }`. For example, from a module next to `src/index.ts`:
+
+```ts
+import { ShaderSource } from "./shaders/ShaderSource";
+import { webglSceneShader } from "./shaders/webgl/sources";
+
+await ShaderSource.prepareMany([{ source: webglSceneShader }]);
+const fragment = ShaderSource.get(webglSceneShader).stages.fragment;
+```
+
+Use `loadFile(importer, key, path, sourceKind?)` for one-off file loads and
+`shaderFile(key, path, importer, sourceKind?)` for a reusable definition.
+Declare a pass-specific file at its use site. Code that previously imported
+one of these definitions from a backend's `sources.ts` can reference the
+original file with the same canonical key, source kind, and asset ID.
+The importer is relative to the calling module. The path for built-in files is
+relative to `src/shaders/` and is used for filesystem loading and diagnostics.
+Use the backend's named definition for a composition, or supply its manifest,
+key, and asset imports to `shaderComposition()`. Pass a synchronous definition
+such as `webgpuUtilityMipmapBlitShader` to `getSync()` for first-use access.
+
+Replace `ShaderSourceKey`, `ShaderSourceSyncKey`, and shader-part name types
+in deep imports with `typeof` the required definition. Use `ShaderDefinition`
+for generic consumers and pass the definition type to `ShaderSourceParams`,
+`ShaderSourceRequest`, or `ShaderSourceResult`.
+
+Bundlers must load `.wgsl?raw` and `.glsl?raw` imports as text. Vite
+handles these imports directly. In esbuild, set the `.wgsl` and `.glsl`
+loaders to `text`. The package provides TypeScript declarations for its shader
+imports. Node TypeScript loaders can use the original shader files on disk.
+Remove calls to the retired `build:shaders` script.
+
+Give each custom file or composition its own canonical key. Reusing an
+occupied key for a different definition produces a shader cache conflict.
+
+When invoking WebGL post-process implementations directly, await `warmup()`
+and `execute()` before starting dependent work or inspecting the result.
+Pass the effect's local `shaderFile()` definition as the `fragment` argument of
+`compiler.createFullscreenSlot()`.
+Await `slot.warmupAsync()` during warmup or `slot.tryGetAsync()` before drawing.
+The slot loads its vertex and fragment files on demand. The renderer already
+awaits the effect's warmup and execution.
+WebGPU passes using the internal shared denoiser must call
+`shared.getDenoiser(WebGPUDenoiser)` and import the constructor in the pass.
+
+See the [shader contract](../contracts/shaders.md).
+
 ## Frame Context Scene Data
 
 Replace `FrameContext.viewCamera` reads with `FrameContext.scene.camera`.

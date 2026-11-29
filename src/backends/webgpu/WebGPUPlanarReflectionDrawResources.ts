@@ -146,8 +146,10 @@ export class WebGPUPlanarReflectionDrawResources
 		if (this._shaderModule && this._shaderDirectiveTag === directiveTag) {
 			return this._shaderModule;
 		}
-		const shader = await ShaderSource.load(
+		const shader = await ShaderSource.loadFile(
+			() => import("../../shaders/webgpu/utility/planarReflectionComposite.wgsl?raw"),
 			"webgpu.utility.planarReflectionComposite",
+			"./webgpu/utility/planarReflectionComposite.wgsl",
 		);
 		const module = await this._backend.createShaderModule({
 			code: shader.source.code,

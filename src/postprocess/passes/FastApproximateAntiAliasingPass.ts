@@ -22,7 +22,7 @@ import {
 import type { WebGPUPostProcessServices } from "../../backends/webgpu/WebGPUPostProcessContracts";
 import type {
 	WebGLProgramCompiler,
-	WebGLProgramSlot,
+	WebGLFullscreenProgramSlot,
 } from "../../backends/webgl/WebGLProgramCompiler";
 import { clamp } from "../../maths/Common";
 import { ceilDiv } from "../../maths/Misc";
@@ -40,6 +40,7 @@ import type {
 	PostProcessPassResult,
 	PostProcessResourceAccessor,
 } from "../types";
+import { webglPostProcessFragment } from "./ScreenPassShared";
 
 export const FAST_APPROXIMATE_ANTI_ALIASING_PASS_ID = "fxaa";
 export const FAST_APPROXIMATE_ANTI_ALIASING_PASS_ORDER = {
@@ -416,7 +417,12 @@ export class WebGPUFastApproximateAntiAliasingImplementation
 		}
 		await shared.ensureCommonResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.load("webgpu.postprocess.fxaa");
+			const shader = await ShaderSource.loadFile(
+				() => import("../../shaders/webgpu/postprocess/fxaa.wgsl?raw"),
+				"webgpu.postprocess.fxaa",
+				"./webgpu/postprocess/fxaa.wgsl",
+				"postprocess",
+			);
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUFXAAShader",
 				code: shader.source.code,
@@ -455,18 +461,18 @@ export class WebGLFastApproximateAntiAliasingImplementation
 		return WEBGL_VERSIONED_EXECUTION;
 	}
 	private _programCompiler: WebGLProgramCompiler | null = null;
-	private _programSlot: WebGLProgramSlot<WebGLFXAAProgram> | null = null;
+	private _programSlot: WebGLFullscreenProgramSlot<WebGLFXAAProgram> | null = null;
 
-	public warmup(context: WebGLFXAAContext | undefined): void {
+	public async warmup(context: WebGLFXAAContext | undefined): Promise<void> {
 		if (context) {
-			this._getProgramSlot(context.programCompiler).warmup();
+			await this._getProgramSlot(context.programCompiler).warmupAsync();
 		}
 	}
 
-	public execute(
+	public async execute(
 		_request: PostProcessPassRequest,
 		context: WebGLFXAAContext | undefined
-	): PostProcessPassResult {
+	): Promise<PostProcessPassResult> {
 		if (!context) {
 			return { ran: false };
 		}
@@ -484,9 +490,7 @@ export class WebGLFastApproximateAntiAliasingImplementation
 		}
 
 		const gl = context.gl;
-		const fxaaProgram = this._getProgramSlot(
-			context.programCompiler
-		).tryGet();
+		const fxaaProgram = await this._getProgramSlot(context.programCompiler).tryGetAsync();
 		if (!fxaaProgram) {
 			return { ran: false };
 		}
@@ -523,14 +527,15 @@ export class WebGLFastApproximateAntiAliasingImplementation
 
 	private _getProgramSlot(
 		compiler: WebGLProgramCompiler
-	): WebGLProgramSlot<WebGLFXAAProgram> {
+	): WebGLFullscreenProgramSlot<WebGLFXAAProgram> {
 		if (this._programCompiler !== compiler) {
 			this._programSlot?.destroy();
 			this._programCompiler = compiler;
-			this._programSlot = compiler.createSlot({
+			this._programSlot = compiler.createFullscreenSlot({
 				label: "WebGLFXAAProgram",
-				vertex: () => ShaderSource.get("webgl.part.presentVertex").source.code,
-				fragment: () => ShaderSource.get("webgl.part.fxaaFragment").source.code,
+				fragment: webglPostProcessFragment(
+					"fxaaFragment", () => import("../../shaders/webgl/postprocess/fxaaFragment.glsl?raw"),
+				),
 				reflect: (gl, program) => ({
 					program,
 					uniforms: {

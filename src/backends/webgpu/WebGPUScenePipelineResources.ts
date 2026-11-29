@@ -1,3 +1,4 @@
+import { webgpuSceneShader } from "../../shaders/webgpu/sources";
 import {
 	createInlineCompositeShaderSource,
 	type ShaderGeneratedSourceBlock,
@@ -766,7 +767,7 @@ export class WebGPUScenePipelineResources implements WebGPUDrawPipelineProvider 
 
 		const generation = this._shaderCacheGeneration;
 		const creationPromise = (async (): Promise<IShaderModule> => {
-			const shader = await ShaderSource.load("webgpu.scene");
+			const shader = await ShaderSource.load(webgpuSceneShader);
 			if (
 				generation !== this._shaderCacheGeneration ||
 				directiveTag !== this._getDirectiveCacheTag()
@@ -823,7 +824,13 @@ export class WebGPUScenePipelineResources implements WebGPUDrawPipelineProvider 
 			if (this._depthShaderModule && this._depthShaderDirectiveTag === directiveTag) {
 				return this._depthShaderModule;
 			}
-			const shader = await ShaderSource.load("webgpu.scene.depth");
+			const shader = await ShaderSource.loadFile(
+				() => import("../../shaders/webgpu/scene/depthPrepass.wgsl?raw"),
+				"webgpu.scene.depth",
+				"./webgpu/scene/depthPrepass.wgsl",
+				"builtin-scene",
+				"scene.depthPrepass",
+			);
 			if (this._destroyed) return null;
 			if (
 				generation !== this._shaderCacheGeneration ||

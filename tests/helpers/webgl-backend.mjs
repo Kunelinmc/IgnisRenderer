@@ -1,3 +1,10 @@
+import {
+	backendPreload,
+	webglSceneDepthShader,
+	webglSceneShader,
+	webglShadowDepthShader,
+	webglShadowTransmittanceShader,
+} from "../../src/shaders/webgl/sources.ts";
 import { Matrix4 } from "../../src/maths/Matrix4.ts";
 import { Logger } from "../../src/foundation/Logger.ts";
 import { CubeTexture } from "../../src/core/CubeTexture.ts";
@@ -7,28 +14,10 @@ import { WebGLProgramCompiler } from "../../src/backends/webgl/WebGLProgramCompi
 import { drawWebGLPacket } from "../../src/backends/webgl/WebGLScenePass.ts";
 import { createWebGLShaderMaterialFallbackVariant } from "../../src/backends/webgl/WebGLSceneProgramVariants.ts";
 import { createTestDrawPacket } from "../static/helpers/drawPacket.mjs";
-import {
-	MAX_DIRECTIONAL_LIGHTS,
-	MAX_POINT_LIGHTS,
-	MAX_SPOT_LIGHTS,
-} from "../../src/backends/constants.ts";
 import { ShaderSource } from "../../src/shaders/ShaderSource.ts";
-import { WEBGL_SHADER_MANIFEST } from "../../src/shaders/webgl/sources.ts";
-
-export const TEST_SCENE_LIMITS = {
-	maxDirectionalLights: 4,
-	maxPointLights: 4,
-	maxSpotLights: 4,
-};
-
-export const PROGRAM_LIBRARY_SCENE_LIMITS = {
-	maxDirectionalLights: MAX_DIRECTIONAL_LIGHTS,
-	maxPointLights: MAX_POINT_LIGHTS,
-	maxSpotLights: MAX_SPOT_LIGHTS,
-};
 
 export function getTestSceneShader() {
-	const artifact = ShaderSource.get("webgl.scene");
+	const artifact = ShaderSource.get(webglSceneShader);
 	return {
 		vertex: artifact.stages.vertex.code,
 		fragment: artifact.stages.fragment.code,
@@ -105,11 +94,11 @@ export async function prepareTestBuiltinSceneVariant(variant) {
 	};
 	await ShaderSource.prepareMany([
 		{
-			key: "webgl.scene",
+			source: webglSceneShader,
 			params: { specialization: variant },
 		},
 		{
-			key: "webgl.scene.depth",
+			source: webglSceneDepthShader,
 			params: { specialization: depth },
 		},
 	]);
@@ -900,17 +889,16 @@ export async function runWebGLBackendFile(testCases, label) {
 	ShaderSource.clearCache("webgl");
 	try {
 		await ShaderSource.prepareMany([
-			...WEBGL_SHADER_MANIFEST.preloadGroups.backendInit.map((key) => ({ key })),
-			{ key: "webgl.scene" },
-			{ key: "webgl.scene.depth" },
+			...backendPreload,
+			{ source: webglSceneDepthShader },
 			...(["static", "skin4", "skin8"]).flatMap((skinProfile) =>
 				[false, true].flatMap((morphPosition) => [
 					{
-						key: "webgl.shadow.depth",
+						source: webglShadowDepthShader,
 						params: { specialization: { skinProfile, morphPosition } },
 					},
 					{
-						key: "webgl.shadow.transmittance",
+						source: webglShadowTransmittanceShader,
 						params: { specialization: { skinProfile, morphPosition } },
 					},
 				]),
@@ -919,11 +907,11 @@ export async function runWebGLBackendFile(testCases, label) {
 				const variant = createWebGLShaderMaterialFallbackVariant(mode);
 				return [
 					{
-						key: "webgl.scene",
+						source: webglSceneShader,
 						params: { specialization: variant },
 					},
 					{
-						key: "webgl.scene.depth",
+						source: webglSceneDepthShader,
 						params: {
 							specialization: {
 								alphaMask: variant.material.alphaMask,

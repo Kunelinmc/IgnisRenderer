@@ -773,7 +773,11 @@ export class WebGPUTransparencyRuntime implements WebGPUFrameGraphModule {
 
 	private async _ensureResolveResources(): Promise<void> {
 		if (!this._resolveShaderModule) {
-			const source = await ShaderSource.load("webgpu.utility.oitResolve");
+			const source = await ShaderSource.loadFile(
+				() => import("../../../shaders/webgpu/utility/oitResolve.wgsl?raw"),
+				"webgpu.utility.oitResolve",
+				"./webgpu/utility/oitResolve.wgsl",
+			);
 			this._resolveShaderModule = await this._host.createShaderModule({
 				label: "WebGPUOITResolveShader", code: source.source.code, sourceMap: source.source.sourceMap,
 				language: "wgsl", stage: "unknown", sourceKind: "postprocess",

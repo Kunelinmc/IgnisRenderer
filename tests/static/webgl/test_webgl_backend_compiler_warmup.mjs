@@ -2,12 +2,45 @@ import { recordLoggerWarnings } from "../../helpers/logger.mjs";
 import assert from "node:assert/strict";import { WebGLProgramCompiler } from "../../../src/backends/webgl/WebGLProgramCompiler.ts";import { WebGLProgramWarmupQueue } from "../../../src/backends/webgl/WebGLProgramWarmupQueue.ts";import { createCompilerSlot, createProgramWarmupTrackingGL, CUSTOM_WEBGL_VERTEX, CUSTOM_WEBGL_FRAGMENT, runWebGLBackendFile } from "../../helpers/webgl-backend.mjs";
 
 import { Logger } from "../../../src/foundation/Logger.ts";
+import { createProgramCaptureGL } from "../../helpers/webgl-backend.mjs";
+import fullscreenVertex from "../../../src/shaders/webgl/utility/presentVertex.glsl?raw";
+import copyFragment from "../../../src/shaders/webgl/postprocess/copyFragment.glsl?raw";
+import { webglPartCopyFragmentShader } from "../../../src/shaders/webgl/sources.ts";
 import { Material, AlphaMode } from "../../../src/materials/Material.ts";
 import { ShaderSource } from "../../../src/shaders/ShaderSource.ts";
 import { WebGLSceneProgramRepository } from "../../../src/backends/webgl/WebGLSceneProgramRepository.ts";
 import { WebGLSceneProgramWarmupContributor } from "../../../src/backends/webgl/WebGLSceneProgramPlanner.ts";
 import { WebGLWarmupCoordinator } from "../../../src/backends/webgl/WebGLWarmupCoordinator.ts";
 import { createTestDrawPacket } from "../helpers/drawPacket.mjs";
+
+function testFullscreenSlotsCompileEffectAndCopyShaders() {
+	const gl = createProgramCaptureGL();
+	const compiler = new WebGLProgramCompiler(gl);
+	const reflect = (_gl, program) => ({ program });
+	const effect = compiler.createFullscreenSlot({
+		label: "effect",
+		fragment: () => ({ code: CUSTOM_WEBGL_FRAGMENT }),
+		reflect,
+	});
+	const copy = compiler.createFullscreenSlot({
+		label: "copy",
+		fragment: webglPartCopyFragmentShader,
+		reflect,
+	});
+	assert.equal(gl.programCount, 0);
+	assert.throws(() => compiler.createFullscreenSlot({ label: "missing", reflect }), /fragment/i);
+	effect.warmup().finalize();
+	assert.equal(effect.tryGet(), effect.get());
+	copy.get();
+	assert.equal(gl.programCount, 2);
+	assert.deepEqual(gl.shaderSources.map(({ type, source }) => ({ type, source: source.trim() })), [
+		{ type: gl.VERTEX_SHADER, source: fullscreenVertex.trim() },
+		{ type: gl.FRAGMENT_SHADER, source: CUSTOM_WEBGL_FRAGMENT.trim() },
+		{ type: gl.VERTEX_SHADER, source: fullscreenVertex.trim() },
+		{ type: gl.FRAGMENT_SHADER, source: copyFragment.trim() },
+	]);
+	compiler.destroy();
+}
 
 function testProgramCompilerParallelWarmupDefersStatusQueries() {
 	const gl = createProgramWarmupTrackingGL({
@@ -643,7 +676,59 @@ async function testSceneWarmupHonorsSchedulingAndCancellation() {
 	]);
 }
 
+async function testFullscreenSlotLoadsFilesOnDemand() {
+	const gl = createProgramCaptureGL();
+	const compiler = new WebGLProgramCompiler(gl);
+	const reads = [];
+	let gate = Promise.withResolvers();
+	ShaderSource.configure({
+		preferCustomLoader: true,
+		async loader(file) {
+			reads.push(file.key);
+			if (file.key === "part.presentVertex") return fullscreenVertex;
+			assert.equal(file.path, "./webgl/postprocess/copyFragment.glsl");
+			await gate.promise;
+			return CUSTOM_WEBGL_FRAGMENT;
+		},
+	});
+	try {
+		const slot = compiler.createFullscreenSlot({
+			label: "lazy copy",
+			fragment: webglPartCopyFragmentShader,
+			reflect: (_gl, program) => ({ program }),
+		});
+		assert.deepEqual(reads, []);
+		const stale = slot.warmupAsync();
+		slot.invalidate();
+		gate.resolve();
+		await assert.rejects(stale, /invalidat/i);
+		assert.equal(gl.programCount, 0);
+		ShaderSource.clearCache("webgl");
+		reads.length = 0;
+		gate = Promise.withResolvers();
+		const failed = slot.tryGetAsync();
+		gate.reject(new Error("fragment unavailable"));
+		await assert.rejects(failed, /fragment unavailable/);
+		assert.equal(gl.programCount, 0);
+		gate = Promise.withResolvers();
+		const warmup = slot.warmupAsync();
+		const draw = slot.tryGetAsync();
+		gate.resolve();
+		(await warmup).finalize();
+		await draw;
+		assert.equal(await slot.tryGetAsync(), slot.get());
+		assert.deepEqual(reads.sort(), ["part.copyFragment", "part.copyFragment", "part.presentVertex"]);
+		assert.equal(gl.programCount, 1);
+		const fragment = gl.shaderSources.find(shader => shader.type === gl.FRAGMENT_SHADER);
+		assert.equal(fragment.source, CUSTOM_WEBGL_FRAGMENT);
+	} finally {
+		compiler.destroy();
+		ShaderSource.resetConfiguration();
+	}
+}
+
 await runWebGLBackendFile([
+	testFullscreenSlotsCompileEffectAndCopyShaders,
 	testProgramCompilerParallelWarmupDefersStatusQueries,
 	testProgramCompilerFallbackWarmupBatchesBeforeFinalize,
 	testProgramCompilerTryGetDefersFallbackFinalization,
@@ -661,4 +746,5 @@ await runWebGLBackendFile([
 	testProgramCompilerWaitRejectsCancelledOrStaleWork,
 	testProgramCompilerTimingsAreOptInAndSeparateWait,
 	testSceneWarmupHonorsSchedulingAndCancellation,
+	testFullscreenSlotLoadsFilesOnDemand,
 ], "WebGL compiler and warmup tests");

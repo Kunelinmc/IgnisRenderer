@@ -1,6 +1,8 @@
+import { webglSceneDepthShader, webglSceneShader } from "../../../src/shaders/webgl/sources.ts";
+import { shaderComposition } from "../../../src/shaders/ShaderSource.ts";
 import { Logger } from "../../../src/foundation/Logger.ts";
 import { recordLoggerWarnings } from "../../helpers/logger.mjs";
-import assert from "node:assert/strict";import { AlphaMode, Material } from "../../../src/materials/Material.ts";import { ShaderMaterial } from "../../../src/materials/ShaderMaterial.ts";import { WebGLProgramCompiler } from "../../../src/backends/webgl/WebGLProgramCompiler.ts";import { getWebGLSceneVariantKey } from "../../../src/backends/webgl/WebGLSceneProgramVariants.ts";import { ShaderCompileError, ShaderRuntime } from "../../../src/shaders/runtime/index.ts";import { ShaderSource } from "../../../src/shaders/ShaderSource.ts";import { PROGRAM_LIBRARY_SCENE_LIMITS, createSceneProgramRepository, createTestBuiltinSceneVariant, prepareTestBuiltinSceneVariant, createCompilerSlot, createProgramCompileFailGL, createProgramCaptureGL, createSelectiveCompileFailGL, CUSTOM_WEBGL_VERTEX, CUSTOM_WEBGL_FRAGMENT, CUSTOM_WEBGL_FRAGMENT_MRT, CUSTOM_WEBGL_FRAGMENT_DEPTH, runWebGLBackendFile } from "../../helpers/webgl-backend.mjs";
+import assert from "node:assert/strict";import { AlphaMode, Material } from "../../../src/materials/Material.ts";import { ShaderMaterial } from "../../../src/materials/ShaderMaterial.ts";import { WebGLProgramCompiler } from "../../../src/backends/webgl/WebGLProgramCompiler.ts";import { getWebGLSceneVariantKey } from "../../../src/backends/webgl/WebGLSceneProgramVariants.ts";import { ShaderCompileError, ShaderRuntime } from "../../../src/shaders/runtime/index.ts";import { ShaderSource } from "../../../src/shaders/ShaderSource.ts";import { createSceneProgramRepository, createTestBuiltinSceneVariant, prepareTestBuiltinSceneVariant, createCompilerSlot, createProgramCompileFailGL, createProgramCaptureGL, createSelectiveCompileFailGL, CUSTOM_WEBGL_VERTEX, CUSTOM_WEBGL_FRAGMENT, CUSTOM_WEBGL_FRAGMENT_MRT, CUSTOM_WEBGL_FRAGMENT_DEPTH, runWebGLBackendFile } from "../../helpers/webgl-backend.mjs";
 import { WebGLProgramPreparationError } from "../../../src/foundation/Error.ts";
 import { createWebGLShaderMaterialFallbackVariant } from "../../../src/backends/webgl/WebGLSceneProgramVariants.ts";
 import { ShaderBackendCompileStage } from "../../../src/shaders/runtime/index.ts";
@@ -23,7 +25,7 @@ async function testTransmissionRuntimeReferencesMatchVariantResources() {
 					...fallback,
 					material: { ...fallback.material, model, transmission },
 				};
-				const artifact = await ShaderSource.load("webgl.scene", { specialization: variant });
+				const artifact = await ShaderSource.load(webglSceneShader, { specialization: variant });
 				const fragment = artifact.stages.fragment;
 				const compiled = compiler.compile({
 					code: fragment.code, sourceMap: fragment.sourceMap,
@@ -67,7 +69,7 @@ function testUnpreparedExactVariantFailsWithoutFallbackProgram() {
 		},
 		material: { model: "phong", baseMap: true },
 	});
-	const variantKey = ShaderSource.getIdentity("webgl.scene", {
+	const variantKey = ShaderSource.getIdentity(webglSceneShader, {
 		specialization: variant,
 	});
 	assert.throws(
@@ -244,8 +246,8 @@ async function testSceneProgramRepositoryCachesBuiltinSceneVariants() {
 		)
 	);
 	assert.notEqual(
-		ShaderSource.getIdentity("webgl.scene", { specialization: noMapVariant }),
-		ShaderSource.getIdentity("webgl.scene", { specialization: baseMapVariant })
+		ShaderSource.getIdentity(webglSceneShader, { specialization: noMapVariant }),
+		ShaderSource.getIdentity(webglSceneShader, { specialization: baseMapVariant })
 	);
 }
 
@@ -255,12 +257,13 @@ async function testCachedSceneProgramAvoidsRepeatedSourceResolution() {
 	const gl = createProgramCaptureGL();
 	const repository = createSceneProgramRepository(gl);
 	const first = repository.getSceneProgram(undefined, "single", variant);
-	const originalResolve = ShaderSource._resolve;
-	let resolutions = 0;
-	ShaderSource._resolve = function (...args) {
-		resolutions++;
-		return originalResolve.apply(this, args);
-	};
+	// A warm program has already resolved its specialization against this schema.
+	const scene = webglSceneShader.composition.sources[webglSceneShader.key];
+	const parameters = Object.getOwnPropertyDescriptor(scene, "parameters");
+	Object.defineProperty(scene, "parameters", {
+		configurable: true,
+		get() { assert.fail("Warm program lookup resolved the scene parameters again"); },
+	});
 	try {
 		for (let index = 0; index < 20; index++) {
 			assert.strictEqual(
@@ -268,10 +271,9 @@ async function testCachedSceneProgramAvoidsRepeatedSourceResolution() {
 				first,
 			);
 		}
-		assert.equal(resolutions, 0, "Warm program lookup must reuse its source identity");
 		assert.equal(gl.programCount, 1);
 	} finally {
-		ShaderSource._resolve = originalResolve;
+		Object.defineProperty(scene, "parameters", parameters);
 		repository.destroy();
 	}
 }
@@ -287,6 +289,12 @@ async function testCachedSceneProgramObservesSourceInvalidation() {
 		assert.strictEqual(getProgram(), first);
 		ShaderSource.clearCache("webgl");
 		assert.throws(getProgram, WebGLProgramPreparationError);
+		const otherScene = shaderComposition(
+			{ ...webglSceneShader.composition }, webglSceneShader.key, webglSceneShader.assets,
+		);
+		await ShaderSource.prepare(otherScene, { specialization: variant });
+		assert.throws(getProgram, WebGLProgramPreparationError);
+		ShaderSource.clearCache("webgl");
 		await prepareTestBuiltinSceneVariant(variant);
 		assert.strictEqual(getProgram(), first);
 		ShaderSource.configure({});
@@ -341,7 +349,7 @@ async function testNoShadowPBRVariantDeclaresFallbackBeforeLighting() {
 		material: { model: "pbr" },
 	});
 	await prepareTestBuiltinSceneVariant(variant);
-	const source = ShaderSource.get("webgl.scene", {
+	const source = ShaderSource.get(webglSceneShader, {
 		specialization: variant,
 	}).stages.fragment.code;
 	const fallbackIndex = source.indexOf(
@@ -364,7 +372,7 @@ async function testOpaquePBRMRTVariantDeclaresAlphaUniform() {
 		},
 	});
 	await prepareTestBuiltinSceneVariant(variant);
-	const source = ShaderSource.get("webgl.scene", {
+	const source = ShaderSource.get(webglSceneShader, {
 		specialization: variant,
 	}).stages.fragment.code;
 
@@ -386,7 +394,7 @@ async function testShadowVariantWithoutTransmittanceKeepsShadowUniforms() {
 		},
 	});
 	await prepareTestBuiltinSceneVariant(variant);
-	const source = ShaderSource.get("webgl.scene", {
+	const source = ShaderSource.get(webglSceneShader, {
 		specialization: variant,
 	}).stages.fragment.code;
 
@@ -779,7 +787,7 @@ async function testOpaqueBaseMapPreparesNormalizedDepthPrepassVariant() {
 	await library.prepareBuiltinSceneVariants([variant]);
 
 	assert.equal(
-		ShaderSource.has("webgl.scene.depth", {
+		ShaderSource.has(webglSceneDepthShader, {
 			specialization: depthVariant,
 		}),
 		true,
@@ -902,7 +910,7 @@ async function testColdSourcePreparationYieldsBetweenVariantsAndSkipsWarmWork() 
 	const progress = [];
 	const scheduler = { async yieldIfNeeded() {
 		progress.push(variants.map((specialization) =>
-			ShaderSource.has("webgl.scene", { specialization })));
+			ShaderSource.has(webglSceneShader, { specialization })));
 	} };
 	await repository.prepareBuiltinSceneVariants(variants, undefined, scheduler);
 	assert.deepEqual(progress, [[true, false], [true, true]]);
@@ -919,8 +927,8 @@ async function testSourcePreparationCancellationStopsLaterVariants() {
 	await assert.rejects(repository.prepareBuiltinSceneVariants(variants, controller.signal, {
 		async yieldIfNeeded() { controller.abort(new Error("cancelled source preparation")); },
 	}), /cancelled source preparation/);
-	assert.equal(ShaderSource.has("webgl.scene", { specialization: variants[0] }), true);
-	assert.equal(ShaderSource.has("webgl.scene", { specialization: variants[1] }), false);
+	assert.equal(ShaderSource.has(webglSceneShader, { specialization: variants[0] }), true);
+	assert.equal(ShaderSource.has(webglSceneShader, { specialization: variants[1] }), false);
 	repository.destroy();
 }
 
