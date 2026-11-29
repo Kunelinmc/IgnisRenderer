@@ -19,7 +19,7 @@ import type {
 } from "../../backends/webgpu/WebGPUPostProcessContracts";
 import type {
 	WebGLProgramCompiler,
-	WebGLProgramSlot,
+	WebGLFullscreenProgramSlot,
 } from "../../backends/webgl/WebGLProgramCompiler";
 import { clamp } from "../../maths/Common";
 import {
@@ -53,6 +53,7 @@ import type {
 	PostProcessHistorySlots,
 	PostProcessResourceAccessor,
 } from "../types";
+import { webglPostProcessFragment } from "./ScreenPassShared";
 
 const DEFAULT_HISTORY_USAGE = ["sampled", "storage", "render-target"] as const;
 const TAA_HISTORY_DESCRIPTORS = [{
@@ -632,7 +633,7 @@ export class WebGPUTemporalAntiAliasingImplementation
 		}
 		await shared.ensureCommonResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.load("webgpu.postprocess.taa");
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/taa.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUTAAShader",
 				code: shader.source.code,
@@ -680,28 +681,28 @@ export class WebGLTemporalAntiAliasingImplementation
 		} satisfies PostProcessExecutionDeclaration;
 	}
 	private _programCompiler: WebGLProgramCompiler | null = null;
-	private _programSlot: WebGLProgramSlot<WebGLTAAProgram> | null = null;
+	private _programSlot: WebGLFullscreenProgramSlot<WebGLTAAProgram> | null = null;
 
-	public warmup(context: WebGLTAAContext | undefined): void {
+	public async warmup(context: WebGLTAAContext | undefined): Promise<void> {
 		if (context) {
-			this._getProgramSlot(context.programCompiler).warmup();
+			await this._getProgramSlot(context.programCompiler).warmupAsync();
 		}
 	}
 
-	public execute(
+	public async execute(
 		request: PostProcessPassRequest,
 		context: WebGLTAAContext | undefined
-	): PostProcessPassResult {
+	): Promise<PostProcessPassResult> {
 		if (!context) {
 			return { ran: false };
 		}
 		return this._runTAAKernel(request, context);
 	}
 
-	private _runTAAKernel(
+	private async _runTAAKernel(
 		request: PostProcessPassRequest,
 		context: WebGLTAAContext
-	): PostProcessPassResult {
+	): Promise<PostProcessPassResult> {
 		const gl = context.gl;
 		const motionTexture = context.resources.getGBuffer("motion");
 		const history = context.resources.getHistory("taa");
@@ -731,7 +732,7 @@ export class WebGLTemporalAntiAliasingImplementation
 		}
 
 		const options = resolveTAAOptions(request.options as TAAOptions);
-		const program = this._getProgramSlot(context.programCompiler).tryGet();
+		const program = await this._getProgramSlot(context.programCompiler).tryGetAsync();
 		if (!program) {
 			return { ran: false };
 		}
@@ -847,14 +848,15 @@ export class WebGLTemporalAntiAliasingImplementation
 
 	private _getProgramSlot(
 		compiler: WebGLProgramCompiler
-	): WebGLProgramSlot<WebGLTAAProgram> {
+	): WebGLFullscreenProgramSlot<WebGLTAAProgram> {
 		if (this._programCompiler !== compiler) {
 			this._programSlot?.destroy();
 			this._programCompiler = compiler;
-			this._programSlot = compiler.createSlot({
+			this._programSlot = compiler.createFullscreenSlot({
 				label: "WebGLTAAProgram",
-				vertex: () => ShaderSource.get("webgl.part.presentVertex").source.code,
-				fragment: () => ShaderSource.get("webgl.part.taaFragment").source.code,
+				fragment: webglPostProcessFragment(
+					"taaFragment", () => import("../../shaders/webgl/postprocess/taaFragment.glsl?raw"),
+				),
 				reflect: (gl, program) => ({
 					program,
 					uniforms: {

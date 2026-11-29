@@ -1,8 +1,11 @@
+import {
+	webglPartCopyFragmentShader,
+	webglPartOitResolveFragmentShader,
+} from "../../shaders/webgl/sources";
 import { ParticleBlendMode } from "../../particles";
 import { materialUsesTransmission } from "../../materials/transparency";
 import { ShaderMaterial } from "../../materials/ShaderMaterial";
 import type { DrawPacket, FrameContext } from "../../pipeline/types";
-import { ShaderSource } from "../../shaders/ShaderSource";
 
 import type { WebGLFrameTargetManager } from "./WebGLFrameTargetManager";
 import type {
@@ -64,19 +67,17 @@ export class WebGLTransparencyRuntime {
 
 	constructor(host: WebGLTransparencyRuntimeHost) {
 		this._host = host;
-		this._copyProgram = host.programCompiler.createSlot({
+		this._copyProgram = host.programCompiler.createFullscreenSlot({
 			label: "WebGLCopyProgram",
-			vertex: () => ShaderSource.get("webgl.part.presentVertex").source.code,
-			fragment: () => ShaderSource.get("webgl.part.copyFragment").source.code,
+			fragment: webglPartCopyFragmentShader,
 			reflect: (gl, program) => ({
 				program,
 				uniforms: { sourceMap: gl.getUniformLocation(program, "uSourceMap") },
 			}),
 		});
-		this._oitResolveProgram = host.programCompiler.createSlot({
+		this._oitResolveProgram = host.programCompiler.createFullscreenSlot({
 			label: "WebGLOITResolveProgram",
-			vertex: () => ShaderSource.get("webgl.part.presentVertex").source.code,
-			fragment: () => ShaderSource.get("webgl.part.oitResolveFragment").source.code,
+			fragment: webglPartOitResolveFragmentShader,
 			reflect: (gl, program) => ({
 				program,
 				uniforms: {

@@ -79,7 +79,6 @@ export type ShaderParameterValue<S extends ShaderParameterSchema> =
 
 export interface ShaderManifestAsset {
 	readonly path: string;
-	readonly sync?: boolean;
 	readonly segmentKind?: ShaderSourceSegmentKind;
 }
 
@@ -175,18 +174,7 @@ export interface ShaderBackendManifest<
 	readonly language: ShaderLanguage;
 	readonly assets: Readonly<Record<string, ShaderManifestAsset>>;
 	readonly sources: Sources;
-	readonly preloadGroups?: Readonly<Record<string, readonly (keyof Sources & string)[]>>;
 	readonly profile: ShaderManifestProfile<ShaderManifestModuleKey<Sources>>;
-}
-
-/**
- * @internal Shader manifest source enumeration for backend preload groups.
- * Retains the declared source keys; source consumers should use `ShaderSource`.
- */
-export function getShaderManifestSourceKeys<
-	const Sources extends Readonly<Record<string, ShaderManifestSource>>,
->(sources: Sources): (keyof Sources & string)[] {
-	return Object.keys(sources) as (keyof Sources & string)[];
 }
 
 /** @internal Shader source request inputs; omitted root fields use schema defaults. */
@@ -194,14 +182,6 @@ export type ShaderManifestSourceParams<S extends ShaderManifestSource> =
 	S extends { readonly parameters: infer P extends ShaderParameterSchema } ?
 		Partial<ShaderParameterValue<P>>
 	: undefined;
-
-/** @internal Shader sources backed directly by an asset approved for sync loading. */
-export type ShaderManifestSyncKey<M extends ShaderBackendManifest> = {
-	[K in keyof M["sources"]]: M["sources"][K] extends {
-		readonly kind: "module";
-		readonly source: { readonly asset: infer A extends keyof M["assets"] };
-	} ? M["assets"][A] extends { readonly sync: true } ? K : never : never;
-}[keyof M["sources"]];
 
 /**
  * @internal Shader manifest construction helper that retains literal entry keys.
@@ -223,42 +203,38 @@ export function mapShaderManifestEntries<
 	) as { [K in keyof T & string as `${P}${K}`]: V };
 }
 
-type ShaderManifestFile = string | ShaderManifestAsset;
-type ShaderManifestFileAsset<F extends ShaderManifestFile> =
-	F extends string ? { readonly path: F } : F;
+interface ShaderDirectiveEntry {
+	readonly id: string;
+	readonly file: {
+		readonly key: `${"webgl" | "webgpu"}.directive.${string}`;
+		readonly path: string;
+		readonly assetId: string;
+	};
+}
 
-/**
- * @internal Shader manifest construction helper for direct module assets.
- * Retains each source-to-asset relationship and asset metadata for type inference.
- * Backend manifests may replace individual module compositions in their sources.
- */
-export function createShaderModuleGroup<
-	const F extends Readonly<Record<string, ShaderManifestFile>>,
-	const A extends string,
-	const S extends string,
-	const K extends ShaderSourceKind,
->(files: F, assetPrefix: A, sourcePrefix: S, sourceKind: K) {
-	const assets: Record<string, ShaderManifestAsset> = {};
-	const sources: Record<string, ShaderManifestModuleSource> = {};
-	for (const [part, file] of Object.entries(files)) {
-		const id = `${assetPrefix}${part}`;
-		assets[id] = typeof file === "string" ? { path: file } : file;
-		sources[`${sourcePrefix}${part}`] = {
-			kind: "module", sourceKind, source: { asset: id },
-		};
-	}
-	// The loop creates exactly one asset and one direct module for each file key.
-	return { assets, sources } as {
-		assets: {
-			readonly [P in keyof F & string as `${A}${P}`]: ShaderManifestFileAsset<F[P]>;
-		};
-		sources: {
-			readonly [P in keyof F & string as `${S}${P}`]: {
-				readonly kind: "module";
-				readonly sourceKind: K;
-				readonly source: { readonly asset: `${A}${P}` };
-			};
-		};
+/** @internal Indexes the original files for backend directive-profile preparation. */
+export function indexShaderDirectiveFiles<const E extends readonly ShaderDirectiveEntry[]>(
+	entries: E,
+) {
+	type File = E[number]["file"];
+	return Object.fromEntries(entries.map(({ file }) => [file.key, file])) as {
+		[F in File as F["key"]]: F;
+	};
+}
+
+/** @internal Projects backend directive files into the callback-free shader manifest. */
+export function createShaderDirectiveModules<
+	const E extends readonly ShaderDirectiveEntry[],
+>(entries: E) {
+	type Key = E[number]["file"]["key"];
+	return {
+		assets: Object.fromEntries(
+			entries.map(({ file }) => [file.assetId, { path: file.path }]),
+		),
+		sources: Object.fromEntries(entries.map(({ file }) => [file.key, {
+			kind: "module", sourceKind: "unknown", source: { asset: file.assetId },
+		}])) as Record<Key, ShaderManifestModuleSource>,
+		includes: entries.map(({ id, file }) => ({ id, source: file.key as Key })),
 	};
 }
 
@@ -292,38 +268,41 @@ export interface ResolvedShaderManifestRequest {
 	readonly identity: string;
 }
 
+export type ShaderCompositionManifest = Pick<
+	ShaderBackendManifest, "backend" | "language" | "assets" | "sources"
+>;
+
 export interface ShaderManifestBuildContext {
 	loadAsset(
-		manifest: ShaderBackendManifest,
+		manifest: ShaderCompositionManifest,
 		assetId: string,
 	): Promise<CompositeShaderSource>;
 	loadSource(
-		manifest: ShaderBackendManifest,
+		manifest: ShaderCompositionManifest,
 		key: string,
 	): Promise<ShaderSourceArtifact>;
 }
 
-const validatedManifests = new WeakSet<object>();
+const validatedCompositions = new WeakSet<ShaderCompositionManifest>();
+const validatedManifests = new WeakSet<ShaderBackendManifest>();
 const sortedParameterFieldKeys = new WeakMap<object, readonly string[]>();
 
-export function validateShaderBackendManifest(
-	manifest: ShaderBackendManifest,
+/** @internal Validates the source graph used by ShaderSource before resolving variants. */
+export function validateShaderCompositionManifest(
+	manifest: ShaderCompositionManifest,
 ): void {
-	if (validatedManifests.has(manifest)) return;
+	if (validatedCompositions.has(manifest)) return;
 	const sourceKeys = new Set(Object.keys(manifest.sources));
 	for (const [assetId, asset] of Object.entries(manifest.assets)) {
 		if (!assetId || !asset.path) {
 			throw new Error("Shader manifest asset ids and paths must be non-empty.");
-		}
-		if (asset.sync !== undefined && typeof asset.sync !== "boolean") {
-			throw new Error(`Shader manifest asset "${assetId}" has invalid sync metadata.`);
 		}
 	}
 	const visiting = new Set<string>();
 	const visited = new Set<string>();
 	const visitNode = (node: ShaderSourceNode, owner: string): void => {
 		if ("asset" in node) {
-			if (!manifest.assets[node.asset]) {
+			if (!Object.hasOwn(manifest.assets, node.asset)) {
 				throw new Error(
 					`Shader manifest source "${owner}" references unknown asset "${node.asset}".`,
 				);
@@ -378,10 +357,11 @@ export function validateShaderBackendManifest(
 		if (source.kind === "module") {
 			visitNode(source.source, key);
 		} else {
-			if (Object.keys(source.stages).length === 0) {
+			const stages = Object.values(source.stages);
+			if (!stages.some(Boolean)) {
 				throw new Error(`Shader program source "${key}" has no stages.`);
 			}
-			for (const node of Object.values(source.stages)) {
+			for (const node of stages) {
 				if (node) visitNode(node, key);
 			}
 		}
@@ -389,6 +369,12 @@ export function validateShaderBackendManifest(
 		visited.add(key);
 	};
 	for (const key of sourceKeys) visitSource(key);
+	validatedCompositions.add(manifest);
+}
+
+export function validateShaderBackendManifest(manifest: ShaderBackendManifest): void {
+	if (validatedManifests.has(manifest)) return;
+	validateShaderCompositionManifest(manifest);
 	const includeIds = new Set<string>();
 	for (const include of manifest.profile.includes) {
 		if (includeIds.has(include.id)) {
@@ -400,13 +386,6 @@ export function validateShaderBackendManifest(
 			throw new Error(
 				`Shader profile include "${include.id}" requires module source "${include.source}".`,
 			);
-		}
-	}
-	for (const group of Object.values(manifest.preloadGroups ?? {})) {
-		for (const key of group) {
-			if (!sourceKeys.has(key)) {
-				throw new Error(`Shader preload group references unknown source "${key}".`);
-			}
 		}
 	}
 	validateParameterSchema(
@@ -488,14 +467,12 @@ function validateParameterSchema(schema: ShaderParameterSchema, path: string): v
 	}
 }
 
-export function resolveShaderManifestRequest(
-	manifest: ShaderBackendManifest,
+/** @internal Resolves the cache identity of an already validated shader definition. */
+export function resolveShaderSourceRequest(
 	key: string,
+	definition: ShaderManifestSource,
 	params: unknown,
 ): ResolvedShaderManifestRequest {
-	validateShaderBackendManifest(manifest);
-	const definition = manifest.sources[key];
-	if (!definition) throw new Error(`Unsupported ShaderSource key "${key}".`);
 	const normalized = definition.parameters ?
 		normalizeParameterAndSerialize(definition.parameters, params, key)
 	:	undefined;
@@ -507,7 +484,7 @@ export function resolveShaderManifestRequest(
 }
 
 export async function buildShaderSourceArtifact(
-	manifest: ShaderBackendManifest,
+	manifest: ShaderCompositionManifest,
 	key: string,
 	resolved: ResolvedShaderManifestRequest,
 	context: ShaderManifestBuildContext,
@@ -630,7 +607,7 @@ export function createShaderDirectiveProfileFromManifest(
 }
 
 async function buildNode(
-	manifest: ShaderBackendManifest,
+	manifest: ShaderCompositionManifest,
 	node: ShaderSourceNode,
 	parameters: unknown,
 	context: ShaderManifestBuildContext,

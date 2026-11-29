@@ -1,64 +1,141 @@
+/// <reference path="./rawShaderModules.d.ts" />
+
 import { Platform } from "../foundation/Platform";
-import { embeddedSyncShaderSources } from "./generated/embeddedSyncShaderSources";
 import {
 	buildShaderSourceArtifact,
 	cloneShaderSourceArtifact,
-	resolveShaderManifestRequest,
-	type ShaderBackendManifest,
+	resolveShaderSourceRequest,
+	validateShaderCompositionManifest,
+	type ShaderCompositionManifest,
+	type ShaderManifestSource,
 	type ShaderManifestSourceParams,
-	type ShaderManifestSyncKey,
 	type ShaderModuleSourceArtifact,
 	type ShaderSourceArtifact,
 } from "./ShaderManifest";
 import { createInlineCompositeShaderSource } from "./runtime";
-import { WEBGL_SHADER_MANIFEST } from "./webgl/sources";
-import { WEBGPU_SHADER_MANIFEST } from "./webgpu/sources";
 import type { ShaderSourceSegmentKind } from "./runtime/types";
 
-export type { WebGLShaderPart, WebGLDeformationSpecialization } from "./webgl/sources";
+export type { WebGLDeformationSpecialization } from "./webgl/sources";
 export type {
 	ShaderModuleSourceArtifact,
 	ShaderProgramSourceArtifact,
 	ShaderSourceArtifact,
 } from "./ShaderManifest";
-export type {
-	WebGPUPostProcessShaderPart,
-	WebGPUSceneShaderPart,
-	WebGPUShadowShaderPart,
-	WebGPUUtilityShaderPart,
-} from "./webgpu/sources";
-
-type ImportMetaGlobLoaderMap = Record<string, () => Promise<string>>;
-const browserShaderSources: ImportMetaGlobLoaderMap = createBrowserShaderSources();
-const browserSyncShaderSources: Record<string, string> = createBrowserSyncShaderSources();
 
 type NodeFsModule = {
 	readFile: (path: string | URL, options?: string | { encoding?: string }) => Promise<string>;
 };
-type NodeFsSyncModule = {
-	readFileSync: (path: string | URL, encoding: "utf8") => string;
-};
-
 export interface WebGLSceneLightLimits {
 	maxDirectionalLights: number;
 	maxPointLights: number;
 	maxSpotLights: number;
 }
 
-type BuiltinShaderSources = typeof WEBGPU_SHADER_MANIFEST.sources
-	& typeof WEBGL_SHADER_MANIFEST.sources;
+export type RawShaderImporter = () => Promise<{ readonly default: string }>;
+type BackendScope = ShaderSourceFileDescriptor["scope"];
+type ShaderFilePath = `./webgpu/${string}.wgsl` | `./webgl/${string}.glsl`;
+type ShaderKey = `${BackendScope}.${string}` | ShaderFilePath;
 
-export type ShaderSourceKey = keyof BuiltinShaderSources;
-export type ShaderSourceSyncKey = ShaderManifestSyncKey<typeof WEBGPU_SHADER_MANIFEST>
-	| ShaderManifestSyncKey<typeof WEBGL_SHADER_MANIFEST>;
-export type ShaderSourceParams<K extends ShaderSourceKey> =
-	ShaderManifestSourceParams<BuiltinShaderSources[K]>;
-export type ShaderSourceResult<K extends ShaderSourceKey> =
-	Extract<ShaderSourceArtifact, { kind: BuiltinShaderSources[K]["kind"] }>;
+/** @internal Original shader file used by backend loaders and program slots. */
+export interface ShaderFile<K extends ShaderKey = ShaderKey> {
+	readonly key: K;
+	readonly path: string;
+	readonly sourceKind: ShaderModuleSourceArtifact["sourceKind"];
+	readonly load: RawShaderImporter | undefined;
+	readonly assetId: string;
+}
 
-export type ShaderSourceRequest<K extends ShaderSourceKey = ShaderSourceKey> =
-	| { key: K; params?: undefined }
-	| (K extends ShaderSourceKey ? { key: K; params: ShaderSourceParams<K> } : never);
+type GpuShaderManifest = ShaderCompositionManifest & { readonly backend: BackendScope };
+
+interface ShaderComposition<
+	M extends GpuShaderManifest = GpuShaderManifest,
+	K extends keyof M["sources"] & ShaderKey = keyof M["sources"] & ShaderKey,
+> {
+	readonly key: K;
+	readonly composition: M;
+	readonly assets: Readonly<Record<string, RawShaderImporter>>;
+}
+
+export type ShaderDefinition = ShaderFile | ShaderComposition;
+
+/** @internal References an original shader file for loading and prepared access. */
+export function shaderFile<const K extends ShaderKey>(
+	key: K, path: string, load: RawShaderImporter,
+	sourceKind: ShaderFile["sourceKind"] = "unknown", assetId = key.slice(key.indexOf(".") + 1),
+): ShaderFile<K> {
+	return { key, path, sourceKind, load, assetId };
+}
+
+/** @internal Binds an authored composition to the original files it can load. */
+export function shaderComposition<
+	const M extends GpuShaderManifest, const K extends keyof M["sources"] & ShaderKey,
+>(
+	composition: M, key: K, assets: Readonly<Partial<Record<keyof M["assets"], RawShaderImporter>>>,
+): ShaderComposition<M, K> {
+	return { key, composition, assets };
+}
+
+type CompositionSource<D> = D extends {
+	readonly key: infer Key;
+	readonly composition: { readonly sources: infer Sources };
+} ? Key extends keyof Sources ? Sources[Key] : never : never;
+
+export type ShaderSourceParams<D extends ShaderDefinition> =
+	D extends ShaderComposition ?
+		ShaderManifestSourceParams<Extract<CompositionSource<D>, ShaderManifestSource>> : undefined;
+export type ShaderSourceResult<D extends ShaderDefinition> =
+	D extends ShaderFile ? ShaderModuleSourceArtifact :
+		Extract<ShaderSourceArtifact, { kind: CompositionSource<D>["kind"] }>;
+
+export interface ShaderSourceRequest<D extends ShaderDefinition = ShaderDefinition> {
+	readonly source: D;
+	readonly params?: NoInfer<ShaderSourceParams<D>>;
+}
+
+function backendOf(key: ShaderKey): BackendScope {
+	return key.startsWith("webgl.") || key.startsWith("./webgl/") ? "webgl" : "webgpu";
+}
+
+function isShaderFilePath(path: string): path is ShaderFilePath {
+	return /^\.\/(?:webgpu\/.+\.wgsl|webgl\/.+\.glsl)$/.test(path) &&
+		!/[\\%?#:\x00-\x1f]/.test(path) &&
+		path.slice(2).split("/").every((part) => part && !/[. ]$/.test(part));
+}
+
+function fileSourceKind(path: ShaderFilePath): ShaderFile["sourceKind"] {
+	switch (path.split("/")[2]) {
+		case "postprocess": return "postprocess";
+		case "environment": return "builtin-environment";
+		case "scene": return "builtin-scene";
+		case "particles": return "particle";
+		case "shadow": return "shadow";
+		default: return "unknown";
+	}
+}
+
+function describeFile(source: ShaderFile): ShaderSourceFileDescriptor {
+	return { scope: backendOf(source.key), key: source.assetId, path: source.path };
+}
+
+function moduleArtifact(
+	file: ShaderFile, source: ShaderModuleSourceArtifact["source"],
+): ShaderModuleSourceArtifact {
+	return {
+		kind: "module", key: file.key, identity: file.key,
+		language: backendOf(file.key) === "webgl" ? "glsl" : "wgsl",
+		sourceKind: file.sourceKind, source,
+	};
+}
+
+function resolveRequest(source: ShaderDefinition, params: unknown) {
+	if ("path" in source) return { identity: source.key, parameters: undefined };
+	validateShaderCompositionManifest(source.composition);
+	if (!Object.hasOwn(source.composition.sources, source.key)) {
+		throw new Error(`Unsupported ShaderSource key "${source.key}".`);
+	}
+	return resolveShaderSourceRequest(source.key, source.composition.sources[source.key], params);
+}
+
 export interface ShaderSourceCacheBucketStats {
 	hits: number;
 	misses: number;
@@ -78,279 +155,318 @@ export interface ShaderSourceFileDescriptor {
 	segmentKind?: ShaderSourceSegmentKind;
 }
 export type ShaderSourceLoader = (descriptor: ShaderSourceFileDescriptor) => Promise<string>;
-export type ShaderSourceSyncLoader = (descriptor: ShaderSourceFileDescriptor) => string | undefined;
 export interface ShaderSourceConfiguration {
 	loader?: ShaderSourceLoader;
-	syncLoader?: ShaderSourceSyncLoader;
 	preferCustomLoader?: boolean;
 }
 interface MutableCacheBucketStats { hits: number; misses: number }
 const emptyCacheStats = (): MutableCacheBucketStats => ({ hits: 0, misses: 0 });
 
-/** Loads, interprets, and caches built-in shader manifest artifacts. */
-export class ShaderSource {
-	private static _rawFileCache = new Map<string, Promise<string>>();
-	private static _fileCompositeCache = new Map<string, Promise<ReturnType<typeof createInlineCompositeShaderSource>>>();
-	private static _resultCache = new Map<string, Promise<ShaderSourceArtifact>>();
-	private static _preparedCache = new Map<string, ShaderSourceArtifact>();
-	private static _inFlightResultKeys = new Set<string>();
-	private static _configuration: ShaderSourceConfiguration = {};
-	private static _rawFileStats = emptyCacheStats();
-	private static _fileCompositeStats = emptyCacheStats();
-	private static _resultStats = emptyCacheStats();
-	private static _preparedStats = emptyCacheStats();
+interface CachedShaderResult {
+	readonly key: string;
+	readonly definition: ShaderDefinition;
+	readonly promise: Promise<ShaderSourceArtifact>;
+}
 
-	/** Configures global built-in source loaders and clears all source caches. */
-	public static configure(configuration: ShaderSourceConfiguration): void {
-		this._configuration = { ...configuration };
-		this.clearCache();
+function matchesDefinition(cached: CachedShaderResult, definition: ShaderDefinition, key: string) {
+	if (cached.key !== key) return false;
+	const previous = cached.definition;
+	if (previous === definition) return true;
+	if ("path" in previous) {
+		// Separate callers can supply distinct import callbacks for the same file.
+		return "path" in definition && previous.path === definition.path &&
+			previous.assetId === definition.assetId && previous.sourceKind === definition.sourceKind;
 	}
-	/** Restores built-in loading and clears all source caches. */
-	public static resetConfiguration(): void {
-		this._configuration = {};
-		this.clearCache();
-	}
-	/** Loads and prepares a cloned canonical shader artifact. */
-	public static async load<K extends ShaderSourceKey>(key: K, params?: ShaderSourceParams<K>): Promise<ShaderSourceResult<K>> {
-		const resolved = this._resolve(key, params);
-		const prepared = this._preparedCache.get(resolved.identity);
+	// Entries in one manifest bind their own imports for the same declared asset paths.
+	return "composition" in definition && previous.composition === definition.composition;
+}
+
+class ShaderSourceCache {
+	private _rawFileCache = new Map<string, Promise<string>>();
+	private _fileCompositeCache = new Map<string, Promise<ReturnType<typeof createInlineCompositeShaderSource>>>();
+	private _resultCache = new Map<string, CachedShaderResult>();
+	private _preparedCache = new Map<string, ShaderSourceArtifact>();
+	private _inFlightResults = new Set<Promise<ShaderSourceArtifact>>();
+	private _rawFileStats = emptyCacheStats();
+	private _fileCompositeStats = emptyCacheStats();
+	private _resultStats = emptyCacheStats();
+	private _preparedStats = emptyCacheStats();
+
+	constructor(private readonly _configuration: ShaderSourceConfiguration) {}
+
+	/** Returns the cached artifact for the facade to clone when exposing it to a caller. */
+	public async prepare(
+		definition: ShaderDefinition, params: unknown,
+	): Promise<ShaderSourceArtifact> {
+		const resolved = resolveRequest(definition, params);
+		const prepared = this._getPrepared(definition, resolved.identity);
 		if (prepared) {
 			this._preparedStats.hits++;
-			return cloneShaderSourceArtifact(prepared) as ShaderSourceResult<K>;
+			return prepared;
 		}
 		this._preparedStats.misses++;
-		const artifact = await this._getArtifactPromise(key, resolved);
-		this._preparedCache.set(resolved.identity, cloneShaderSourceArtifact(artifact));
-		return cloneShaderSourceArtifact(artifact) as ShaderSourceResult<K>;
-	}
-	/** Loads an explicitly approved synchronous module artifact. */
-	public static getSync<K extends ShaderSourceSyncKey>(key: K): ShaderSourceResult<K> {
-		const manifest = this._manifestForKey(key);
-		const resolved = resolveShaderManifestRequest(manifest, key, undefined);
-		const prepared = this._preparedCache.get(resolved.identity);
-		if (prepared) {
-			this._preparedStats.hits++;
-			return cloneShaderSourceArtifact(prepared) as ShaderSourceResult<K>;
+		const result = this._getArtifactPromise(definition, definition.key, resolved);
+		const artifact = await result;
+		if (this._resultCache.get(resolved.identity)?.promise === result) {
+			this._preparedCache.set(resolved.identity, artifact);
 		}
-		this._preparedStats.misses++;
-		this._resultStats.misses++;
-		const definition = manifest.sources[key];
-		if (!definition || definition.kind !== "module" || !("asset" in definition.source)) {
-			throw new Error(`ShaderSource.getSync("${key}").source.code requires a direct sync asset.`);
-		}
-		const asset = manifest.assets[definition.source.asset];
-		if (!asset?.sync) throw new Error(`ShaderSource.getSync("${key}").source.code is not approved for sync loading.`);
-		const descriptor: ShaderSourceFileDescriptor = {
-			scope: manifest.backend as "webgpu" | "webgl",
-			key: definition.source.asset,
-			path: asset.path,
-			segmentKind: asset.segmentKind,
-		};
-		const source = createInlineCompositeShaderSource(this._loadFileRawSync(descriptor), asset.path, asset.segmentKind ?? "source");
-		const artifact: ShaderModuleSourceArtifact = {
-			kind: "module", key, identity: resolved.identity, language: manifest.language,
-			sourceKind: definition.sourceKind, source,
-		};
-		this._resultCache.set(resolved.identity, Promise.resolve(artifact));
-		this._preparedCache.set(resolved.identity, cloneShaderSourceArtifact(artifact));
-		return cloneShaderSourceArtifact(artifact) as ShaderSourceResult<K>;
+		return this._preparedCache.get(resolved.identity) ?? artifact;
 	}
-	/** Prepares one canonical artifact for later synchronous access. */
-	public static async prepare<K extends ShaderSourceKey>(key: K, params?: ShaderSourceParams<K>): Promise<void> {
-		await this.load(key, params);
-	}
-	/** Prepares canonical artifacts concurrently. */
-	public static async prepareMany(requests: readonly ShaderSourceRequest[]): Promise<void> {
-		await Promise.all(requests.map((request) => this.prepare(request.key, request.params)));
-	}
+
 	/** Returns a cloned prepared artifact or throws when it was not prepared. */
-	public static get<K extends ShaderSourceKey>(key: K, params?: ShaderSourceParams<K>): ShaderSourceResult<K> {
-		const resolved = this._resolve(key, params);
-		const prepared = this._preparedCache.get(resolved.identity);
+	public get(definition: ShaderDefinition, params: unknown): ShaderSourceArtifact {
+		const resolved = resolveRequest(definition, params);
+		const prepared = this._getPrepared(definition, resolved.identity);
 		if (!prepared) {
 			this._preparedStats.misses++;
 			throw new Error(`Shader source "${resolved.identity}" is not prepared. Call ShaderSource.prepare()/prepareMany() before get().`);
 		}
 		this._preparedStats.hits++;
-		return cloneShaderSourceArtifact(prepared) as ShaderSourceResult<K>;
+		return cloneShaderSourceArtifact(prepared);
 	}
-	/** Reports whether an exact canonical artifact is prepared. */
-	public static has<K extends ShaderSourceKey>(key: K, params?: ShaderSourceParams<K>): boolean {
-		return this._preparedCache.has(this._resolve(key, params).identity);
+	public hasIdentity(definition: ShaderDefinition, identity: string): boolean {
+		const cached = this._resultCache.get(identity);
+		return Boolean(cached && matchesDefinition(cached, definition, definition.key) &&
+			this._preparedCache.has(identity));
 	}
-	/**
-	 * Checks whether a previously resolved canonical artifact is still prepared.
-	 *
-	 * @internal Owned by shader source caching for backend consumers retaining an
-	 * artifact identity. Other callers should use `ShaderSource.has(key, params)`.
-	 * @param identity Canonical identity obtained from a resolved source artifact.
-	 * @returns Whether the identity is present after any scoped cache clearing.
-	 */
-	public static hasIdentity(identity: string): boolean {
-		return this._preparedCache.has(identity);
+
+	public resetStats(): void {
+		this._rawFileStats = emptyCacheStats();
+		this._fileCompositeStats = emptyCacheStats();
+		this._resultStats = emptyCacheStats();
+		this._preparedStats = emptyCacheStats();
 	}
-	/** Resolves the stable manifest identity for an exact source request. */
-	public static getIdentity<K extends ShaderSourceKey>(key: K, params?: ShaderSourceParams<K>): string {
-		return this._resolve(key, params).identity;
-	}
-	/** Clears source caches globally or for one backend scope. */
-	public static clearCache(scope: "all" | "webgpu" | "webgl" = "all"): void {
-		this._deleteByScope(this._rawFileCache, scope);
-		this._deleteByScope(this._fileCompositeCache, scope);
-		this._deleteByScope(this._resultCache, scope);
-		this._deleteByScope(this._preparedCache, scope);
-		this._deleteSetByScope(this._inFlightResultKeys, scope);
-		this._rawFileStats = emptyCacheStats(); this._fileCompositeStats = emptyCacheStats();
-		this._resultStats = emptyCacheStats(); this._preparedStats = emptyCacheStats();
-	}
+
 	/** Returns source-loader and artifact-cache diagnostics. */
-	public static getCacheStats(): ShaderSourceCacheStats {
+	public getCacheStats(): ShaderSourceCacheStats {
 		return {
 			rawFiles: { ...this._rawFileStats, size: this._rawFileCache.size },
 			fileComposites: { ...this._fileCompositeStats, size: this._fileCompositeCache.size },
 			results: { ...this._resultStats, size: this._resultCache.size },
 			prepared: { ...this._preparedStats, size: this._preparedCache.size },
-			inFlight: this._inFlightResultKeys.size,
+			inFlight: this._inFlightResults.size,
 		};
 	}
 
-	private static _resolve<K extends ShaderSourceKey>(key: K, params: ShaderSourceParams<K> | undefined) {
-		return resolveShaderManifestRequest(this._manifestForKey(key), key, params);
+	private _getResult(definition: ShaderDefinition, identity: string, key: string = definition.key) {
+		const cached = this._resultCache.get(identity);
+		if (cached && !matchesDefinition(cached, definition, key)) {
+			throw new Error(`Conflicting shader definitions for identity "${identity}".`);
+		}
+		return cached;
 	}
-	private static _getArtifactPromise(key: string, resolved: ReturnType<typeof resolveShaderManifestRequest>): Promise<ShaderSourceArtifact> {
-		const cached = this._resultCache.get(resolved.identity);
-		if (cached) { this._resultStats.hits++; return cached; }
+
+	private _getPrepared(definition: ShaderDefinition, identity: string) {
+		this._getResult(definition, identity);
+		return this._preparedCache.get(identity);
+	}
+
+	private _getArtifactPromise(
+		definition: ShaderDefinition,
+		key: string,
+		resolved: ReturnType<typeof resolveShaderSourceRequest>,
+	): Promise<ShaderSourceArtifact> {
+		const cached = this._getResult(definition, resolved.identity, key);
+		if (cached) { this._resultStats.hits++; return cached.promise; }
 		this._resultStats.misses++;
-		this._inFlightResultKeys.add(resolved.identity);
-		const manifest = this._manifestForKey(key);
-		let result: Promise<ShaderSourceArtifact>;
-		result = buildShaderSourceArtifact(manifest, key, resolved, {
-			loadAsset: (owner, assetId) => this._loadManifestAsset(owner, assetId),
-			loadSource: (owner, sourceKey) => {
-				const nested = resolveShaderManifestRequest(owner, sourceKey, undefined);
-				return this._getArtifactPromise(sourceKey, nested);
-			},
-		}).catch((error) => {
-			if (this._resultCache.get(resolved.identity) === result) this._resultCache.delete(resolved.identity);
+		// Reserve the identity before a custom loader can re-enter the cache.
+		const build = Promise.resolve().then(() => "path" in definition ?
+			this._loadFileComposite(describeFile(definition), definition.load)
+				.then((source) => moduleArtifact(definition, source))
+		:	this._buildComposition(definition, key, resolved));
+		const result = build.catch((error) => {
+			if (this._resultCache.get(resolved.identity)?.promise === result) {
+				this._resultCache.delete(resolved.identity);
+			}
 			throw error;
-		}).finally(() => this._inFlightResultKeys.delete(resolved.identity));
-		this._resultCache.set(resolved.identity, result);
+		}).finally(() => this._inFlightResults.delete(result));
+		this._inFlightResults.add(result);
+		this._resultCache.set(resolved.identity, { key, definition, promise: result });
 		return result;
 	}
-	private static _loadManifestAsset(manifest: ShaderBackendManifest, assetId: string) {
-		const asset = manifest.assets[assetId];
-		if (!asset) throw new Error(`Unknown shader manifest asset "${assetId}".`);
-		return this._loadFileComposite({
-			scope: manifest.backend as "webgpu" | "webgl", key: assetId,
-			path: asset.path, segmentKind: asset.segmentKind,
+	private _buildComposition(
+		definition: ShaderComposition, key: string,
+		resolved: ReturnType<typeof resolveShaderSourceRequest>,
+	): Promise<ShaderSourceArtifact> {
+		return buildShaderSourceArtifact(definition.composition, key, resolved, {
+			loadAsset: (owner, assetId) => {
+				const asset = owner.assets[assetId];
+				return this._loadFileComposite({
+					scope: definition.composition.backend, key: assetId,
+					path: asset.path, segmentKind: asset.segmentKind,
+				}, definition.assets[assetId]);
+			},
+			loadSource: (owner, sourceKey) => {
+				const nested = resolveShaderSourceRequest(sourceKey, owner.sources[sourceKey], undefined);
+				return this._getArtifactPromise(definition, sourceKey, nested);
+			},
 		});
 	}
-	private static _loadFileRaw(descriptor: ShaderSourceFileDescriptor): Promise<string> {
+
+	private _loadFileRaw(
+		descriptor: ShaderSourceFileDescriptor, browser?: RawShaderImporter,
+	): Promise<string> {
 		const cacheKey = this._buildFileCacheKey(descriptor);
 		const cached = this._rawFileCache.get(cacheKey);
 		if (cached) { this._rawFileStats.hits++; return cached; }
 		this._rawFileStats.misses++;
-		const source = this._readShaderSourceFile(descriptor);
+		const source = this._readShaderSourceFile(descriptor, browser).catch((error) => {
+			if (this._rawFileCache.get(cacheKey) === source) this._rawFileCache.delete(cacheKey);
+			throw error;
+		});
 		this._rawFileCache.set(cacheKey, source);
 		return source;
 	}
-	private static _loadFileRawSync(descriptor: ShaderSourceFileDescriptor): string {
-		const cacheKey = this._buildFileCacheKey(descriptor);
-		if (this._rawFileCache.has(cacheKey)) this._rawFileStats.hits++; else this._rawFileStats.misses++;
-		const source = this._readShaderSourceFileSync(descriptor);
-		this._rawFileCache.set(cacheKey, Promise.resolve(source));
-		return source;
-	}
-	private static _loadFileComposite(descriptor: ShaderSourceFileDescriptor) {
+	private _loadFileComposite(descriptor: ShaderSourceFileDescriptor, browser?: RawShaderImporter) {
 		const cacheKey = this._buildFileCacheKey(descriptor);
 		const cached = this._fileCompositeCache.get(cacheKey);
 		if (cached) { this._fileCompositeStats.hits++; return cached; }
 		this._fileCompositeStats.misses++;
-		const composite = this._loadFileRaw(descriptor).then((code) => createInlineCompositeShaderSource(code, descriptor.path, descriptor.segmentKind ?? "source"));
+		const composite = this._loadFileRaw(descriptor, browser).then((code) => createInlineCompositeShaderSource(code, descriptor.path, descriptor.segmentKind ?? "source")).catch((error) => {
+			if (this._fileCompositeCache.get(cacheKey) === composite) {
+				this._fileCompositeCache.delete(cacheKey);
+			}
+			throw error;
+		});
 		this._fileCompositeCache.set(cacheKey, composite);
 		return composite;
 	}
-	private static async _readShaderSourceFile(descriptor: ShaderSourceFileDescriptor): Promise<string> {
+	private async _readShaderSourceFile(
+		descriptor: ShaderSourceFileDescriptor, browser?: RawShaderImporter,
+	): Promise<string> {
 		const custom = this._configuration.loader;
 		if (custom) {
 			try { return await custom({ ...descriptor }); }
 			catch (error) { if (this._configuration.preferCustomLoader) throw error; }
 		}
 		if (Platform.isNodeRuntime()) return this._readShaderSourceFileFromNode(descriptor);
-		return this._readBrowserBundledShaderSource(descriptor);
+		if (!browser) {
+			throw new Error(`No browser import for "${descriptor.path}". Enable the shader file build plugin.`);
+		}
+		return (await browser()).default;
 	}
-	private static async _readShaderSourceFileFromNode(descriptor: ShaderSourceFileDescriptor): Promise<string> {
+	private async _readShaderSourceFileFromNode(descriptor: ShaderSourceFileDescriptor): Promise<string> {
 		const importer = new Function("specifier", "return import(specifier);") as (specifier: string) => Promise<NodeFsModule>;
 		const fs = await importer("node:fs/promises");
 		return fs.readFile(new URL(descriptor.path, import.meta.url), "utf8");
 	}
-	private static _readShaderSourceFileSync(descriptor: ShaderSourceFileDescriptor): string {
-		const custom = this._configuration.syncLoader;
-		if (custom) {
-			const result = custom({ ...descriptor });
-			if (result !== undefined) return result;
-			if (this._configuration.preferCustomLoader) throw new Error(`Custom sync shader loader did not provide "${descriptor.path}".`);
-		}
-		if (this._configuration.preferCustomLoader && this._configuration.loader) {
-			throw new Error(
-				`ShaderSource.getSync("${descriptor.key}") requires a syncLoader when preferCustomLoader is true.`,
-			);
-		}
-		if (Platform.isNodeRuntime()) {
-			const nodeProcess = (
-				globalThis as typeof globalThis & {
-					process?: { getBuiltinModule?: (specifier: string) => unknown };
-				}
-			).process;
-			const fs = nodeProcess?.getBuiltinModule?.("fs") as NodeFsSyncModule | undefined;
-			if (!fs) throw new Error("Node fs module is unavailable for sync shader loading.");
-			return fs.readFileSync(new URL(descriptor.path, import.meta.url), "utf8");
-		}
-		const bundled = browserSyncShaderSources[descriptor.path] ?? embeddedSyncShaderSources[descriptor.path];
-		if (bundled === undefined) throw new Error(`Synchronous shader source "${descriptor.path}" is unavailable.`);
-		return bundled;
-	}
-	private static async _readBrowserBundledShaderSource(descriptor: ShaderSourceFileDescriptor): Promise<string> {
-		const syncSource = browserSyncShaderSources[descriptor.path];
-		if (syncSource !== undefined) return syncSource;
-		const loader = browserShaderSources[descriptor.path];
-		if (loader) return loader();
-		const { embeddedShaderSources } = await import("./generated/embeddedShaderSources");
-		const embedded = embeddedShaderSources[descriptor.path];
-		if (embedded !== undefined) return embedded;
-		throw new Error(`Shader path "${descriptor.path}" is not bundled.`);
-	}
-	private static _manifestForKey(key: string): ShaderBackendManifest {
-		return key.startsWith("webgl.") ? WEBGL_SHADER_MANIFEST : WEBGPU_SHADER_MANIFEST;
-	}
-	private static _buildFileCacheKey(descriptor: ShaderSourceFileDescriptor): string {
-		return `${descriptor.scope}:file:${descriptor.key}:${descriptor.path}`;
-	}
-	private static _deleteByScope<T>(cache: Map<string, T>, scope: "all" | "webgpu" | "webgl"): void {
-		if (scope === "all") { cache.clear(); return; }
-		for (const key of cache.keys()) if (key.startsWith(`${scope}:`) || key.startsWith(`${scope}.`)) cache.delete(key);
-	}
-	private static _deleteSetByScope(cache: Set<string>, scope: "all" | "webgpu" | "webgl"): void {
-		if (scope === "all") { cache.clear(); return; }
-		for (const key of cache) if (key.startsWith(`${scope}:`) || key.startsWith(`${scope}.`)) cache.delete(key);
+	private _buildFileCacheKey(descriptor: ShaderSourceFileDescriptor): string {
+		return JSON.stringify([descriptor.scope, descriptor.key, descriptor.path, descriptor.segmentKind]);
 	}
 }
 
-function createBrowserShaderSources(): ImportMetaGlobLoaderMap {
-	if (Platform.isNodeRuntime()) return {};
-	try {
-		return import.meta.glob<string>([
-			"./webgl/**/*.glsl",
-			"./webgpu/**/*.wgsl",
-			"!./webgpu/utility/mipmapBlit.wgsl",
-		], { query: "?raw", import: "default" });
-	} catch { return {}; }
+function createCaches(configuration: ShaderSourceConfiguration) {
+	return {
+		webgl: new ShaderSourceCache(configuration),
+		webgpu: new ShaderSourceCache(configuration),
+	};
 }
-function createBrowserSyncShaderSources(): Record<string, string> {
-	if (Platform.isNodeRuntime()) return {};
-	try {
-		return import.meta.glob<string>([
-			"./webgpu/utility/mipmapBlit.wgsl",
-		], { query: "?raw", import: "default", eager: true });
-	} catch { return {}; }
+
+/** Loads, composes, and caches the shader definitions supplied by consumers. */
+export class ShaderSource {
+	private static _configuration: ShaderSourceConfiguration = {};
+	private static _caches = /* @__PURE__ */ createCaches({});
+
+	/** Configures source-loader overrides and clears all source caches. Pass `{}` for the defaults. */
+	public static configure(configuration: ShaderSourceConfiguration): void {
+		this._configuration = { ...configuration };
+		this.clearCache();
+	}
+
+	/** Loads and prepares a cloned artifact for a file or composition. */
+	public static async load<D extends ShaderDefinition>(
+		definition: D, params?: NoInfer<ShaderSourceParams<D>>,
+	): Promise<ShaderSourceResult<D>> {
+		const artifact = await this._caches[backendOf(definition.key)].prepare(definition, params);
+		return cloneShaderSourceArtifact(artifact) as ShaderSourceResult<D>;
+	}
+
+	/**
+	 * Loads one WGSL or GLSL file, sharing its cached read and cloning its source map.
+	 * @param path Canonical path relative to `src/shaders/`, including `./webgpu/` or
+	 * `./webgl/`. Use a string literal in browser bundles.
+	 * @returns The module artifact identified by the original path.
+	 */
+	public static loadFile(path: string): Promise<ShaderModuleSourceArtifact>;
+	public static async loadFile(
+		file: string | Pick<ShaderFile, "path" | "load">,
+	): Promise<ShaderModuleSourceArtifact> {
+		// The browser transform pairs the literal with a lazy import at its use site.
+		const { path, load } = typeof file === "string" ? { path: file, load: undefined } : file;
+		if (!isShaderFilePath(path)) throw new Error(`Invalid shader file path "${path}".`);
+		return this.load({ key: path, path, load, sourceKind: fileSourceKind(path), assetId: path });
+	}
+
+	/** Prepares an artifact for subsequent synchronous access with get(). */
+	public static async prepare<D extends ShaderDefinition>(
+		definition: D, params?: NoInfer<ShaderSourceParams<D>>,
+	): Promise<void> {
+		await this._caches[backendOf(definition.key)].prepare(definition, params);
+	}
+
+	/** Prepares a group of sources concurrently. */
+	public static async prepareMany<const D extends readonly ShaderDefinition[]>(
+		requests: { [K in keyof D]: ShaderSourceRequest<D[K]> },
+	): Promise<void> {
+		const caches = this._caches;
+		await Promise.all(requests.map(({ source, params }) =>
+			caches[backendOf(source.key)].prepare(source, params),
+		));
+	}
+
+	/** Returns a clone of the prepared artifact and throws if it is unavailable. */
+	public static get<D extends ShaderDefinition>(
+		definition: D, params?: NoInfer<ShaderSourceParams<D>>,
+	): ShaderSourceResult<D> {
+		return this._caches[backendOf(definition.key)].get(definition, params) as
+			ShaderSourceResult<D>;
+	}
+
+	/** Checks whether the exact variant is prepared. */
+	public static has<D extends ShaderDefinition>(
+		definition: D, params?: NoInfer<ShaderSourceParams<D>>,
+	): boolean {
+		return this.hasIdentity(definition, this.getIdentity(definition, params));
+	}
+
+	/** @internal Backend shader cache lookup for a retained identity. Use has() for variants. */
+	public static hasIdentity(definition: ShaderDefinition, identity: string): boolean {
+		return this._caches[backendOf(definition.key)].hasIdentity(definition, identity);
+	}
+
+	/** Resolves the canonical cache identity for a definition and variant. */
+	public static getIdentity<D extends ShaderDefinition>(
+		definition: D, params?: NoInfer<ShaderSourceParams<D>>,
+	): string {
+		return resolveRequest(definition, params).identity;
+	}
+
+	/** Clears all caches or the cache for a single backend. */
+	public static clearCache(scope: BackendScope | "all" = "all"): void {
+		if (scope === "all") {
+			this._caches = createCaches(this._configuration);
+			return;
+		}
+		const remainingScope = scope === "webgl" ? "webgpu" : "webgl";
+		this._caches[remainingScope].resetStats();
+		this._caches = { ...this._caches, [scope]: new ShaderSourceCache(this._configuration) };
+	}
+
+	/** Returns aggregate source and artifact cache counters. */
+	public static getCacheStats(): ShaderSourceCacheStats {
+		const webgl = this._caches.webgl.getCacheStats();
+		const webgpu = this._caches.webgpu.getCacheStats();
+		const combine = (key: Exclude<keyof ShaderSourceCacheStats, "inFlight">) => ({
+			hits: webgl[key].hits + webgpu[key].hits,
+			misses: webgl[key].misses + webgpu[key].misses,
+			size: webgl[key].size + webgpu[key].size,
+		});
+		return {
+			rawFiles: combine("rawFiles"),
+			fileComposites: combine("fileComposites"),
+			results: combine("results"),
+			prepared: combine("prepared"),
+			inFlight: webgl.inFlight + webgpu.inFlight,
+		};
+	}
 }

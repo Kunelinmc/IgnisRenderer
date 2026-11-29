@@ -1,3 +1,4 @@
+import { webglPartEnvironmentVertexShader } from "../../shaders/webgl/sources";
 import { resolveTextureSamplingFormat, type Texture, type TextureData } from "../../core/Texture";
 import { float32ToFloat16Bits } from "../../foundation/Float16";
 import { TextureFormat } from "../../core/TextureFormat";
@@ -101,16 +102,18 @@ export class WebGLPrefilterExecutor implements IBLPrefilterExecutorLike {
 				const vertex = await resources.createShaderModule({
 					stage: "vertex",
 					language: "glsl",
-					code: (await ShaderSource.load("webgl.part.environmentVertex"))
+					code: (await ShaderSource.load(webglPartEnvironmentVertexShader))
 						.source.code,
 					sourceKind: "builtin-environment",
 					label: "IBLPrefilterVertex",
 				});
+				const fragmentSource = await ShaderSource.loadFile(
+					"./webgl/environment/iblPrefilterFragment.glsl",
+				);
 				const fragment = await resources.createShaderModule({
 					stage: "fragment",
 					language: "glsl",
-					code: (await ShaderSource.load("webgl.part.iblPrefilterFragment"))
-						.source.code,
+					code: fragmentSource.source.code,
 					sourceKind: "builtin-environment",
 					label: "IBLPrefilterFragment",
 				});

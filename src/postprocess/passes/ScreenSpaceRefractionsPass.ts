@@ -16,6 +16,7 @@ import type {
 } from "../../backends/webgpu/WebGPUPostProcessContracts";
 import type { ICommandEncoder } from "../../backends/ICommandEncoder";
 import { ceilDiv, finiteOr } from "../../maths/Misc";
+import { WebGPUDenoiser } from "../../backends/webgpu/WebGPUDenoiser";
 import { ShaderSource } from "../../shaders/ShaderSource";
 import {
 	PostProcessPass,
@@ -474,7 +475,7 @@ export class WebGPUScreenSpaceRefractionsImplementation
 		);
 		context.encoder.endComputePass();
 
-		await context.shared.getDenoiser().encode({
+		await context.shared.getDenoiser(WebGPUDenoiser).encode({
 			scope: "ssrefraction",
 			encoder: context.encoder,
 			source: raw,
@@ -549,12 +550,9 @@ export class WebGPUScreenSpaceRefractionsImplementation
 		}
 		await shared.ensureCommonResources();
 		await shared.getHiZBuilder().ensureResources();
-		await shared.getDenoiser().ensureResources();
+		await shared.getDenoiser(WebGPUDenoiser).ensureResources();
 		if (!resources.module) {
-			const shader =
-				await ShaderSource.load(
-					"webgpu.postprocess.screenSpaceRefractions"
-				);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/ssrf.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUSSRefractionShader",
 				code: shader.source.code,

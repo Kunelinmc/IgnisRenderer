@@ -5,6 +5,84 @@ IgnisRenderer consumers and contributors. Completed implementation history that
 does not require an action is retained in Git rather than in the documentation
 tree.
 
+## Built-in Shader Sources
+
+For code importing the shader submodule directly, pass a shader definition to
+`ShaderSource.load()`, `prepare()`, `get()`, `has()`, and `getIdentity()`
+in place of the former string key. Batch entries change from `{ key, params }`
+to `{ source, params }`. For example, from a module next to `src/index.ts`:
+
+```ts
+import { ShaderSource } from "./shaders/ShaderSource";
+import { webglSceneShader } from "./shaders/webgl/sources";
+
+await ShaderSource.prepareMany([{ source: webglSceneShader }]);
+const fragment = ShaderSource.get(webglSceneShader).stages.fragment;
+```
+
+Use `ShaderSource.loadFile("./webgpu/postprocess/denoise.wgsl")` for a
+standalone file. Supply the path relative to `src/shaders/`. Remove the
+import callback, key, source kind, and asset ID from these calls. File
+artifacts use the path for their key and identity. A custom loader receives
+the same path as its descriptor key. Reusable named definitions continue to
+use `shaderFile(key, path, importer, sourceKind?)`.
+Use the backend's named definition for a composition, or supply its manifest,
+key, and asset imports to `shaderComposition()`.
+
+Replace first-use `ShaderSource.getSync()` calls for WebGL animation with
+`await ShaderSource.load(webglDirectiveAnimationShader)`. For WebGPU mipmaps,
+use `await ShaderSource.loadFile("./webgpu/utility/mipmapBlit.wgsl")`.
+For synchronous access to a named definition after preloading, await
+`ShaderSource.prepare(definition)` first and then call `ShaderSource.get(definition)`.
+Move custom `syncLoader` implementations to the asynchronous `loader` option.
+
+Replace `ShaderSource.resetConfiguration()` with `ShaderSource.configure({})`
+to restore the default loaders and clear all source caches.
+
+Replace `ShaderSourceKey`, `ShaderSourceSyncKey`, and shader-part name types
+in deep imports with `typeof` the required definition. Use `ShaderDefinition`
+for generic consumers and pass the definition type to `ShaderSourceParams`,
+`ShaderSourceRequest`, or `ShaderSourceResult`.
+
+Import `ShaderSource` as a named binding and call `loadFile()` with a string
+literal in browser code. The repository Vite config already enables the shader
+transform. Applications that bundle the engine with Vite can use the same setup.
+
+```ts
+import { defineConfig } from "vite";
+import { shaderFileVitePlugin } from "ignisrenderer/scripts/shaderFilePlugins.mjs";
+
+export default defineConfig({
+	plugins: [shaderFileVitePlugin()],
+	worker: { format: "es", plugins: () => [shaderFileVitePlugin()] },
+});
+```
+
+For esbuild, add `shaderFileEsbuildPlugin()` from the same module to `plugins`.
+The esbuild adapter requires the optional `rollup` peer during the build.
+Node and Bun can load a runtime path directly from the shader directory.
+
+Bundlers must load `.wgsl?raw` and `.glsl?raw` imports as text. Vite
+handles these imports directly. In esbuild, set the `.wgsl` and `.glsl`
+loaders to `text`. The package provides TypeScript declarations for its shader
+imports. Node TypeScript loaders can use the original shader files on disk.
+Remove calls to the retired `build:shaders` script.
+
+Give each custom file or composition its own canonical key. Reusing an
+occupied key for a different definition produces a shader cache conflict.
+
+When invoking WebGL post-process implementations directly, await `warmup()`
+and `execute()` before starting dependent work or inspecting the result.
+Pass the effect's local `shaderFile()` definition as the `fragment` argument of
+`compiler.createFullscreenSlot()`.
+Await `slot.warmupAsync()` during warmup or `slot.tryGetAsync()` before drawing.
+The slot loads its vertex and fragment files on demand. The renderer already
+awaits the effect's warmup and execution.
+WebGPU passes using the internal shared denoiser must call
+`shared.getDenoiser(WebGPUDenoiser)` and import the constructor in the pass.
+
+See the [shader contract](../contracts/shaders.md).
+
 ## Frame Context Scene Data
 
 Replace `FrameContext.viewCamera` reads with `FrameContext.scene.camera`.

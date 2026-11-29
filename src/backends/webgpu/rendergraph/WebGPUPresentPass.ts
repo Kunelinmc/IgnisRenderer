@@ -146,7 +146,7 @@ export class WebGPUPresentPass {
 
 	private async _ensureResources(): Promise<void> {
 		if (!this._shaderModule) {
-			const composite = await ShaderSource.load("webgpu.utility.present");
+			const composite = await ShaderSource.loadFile("./webgpu/utility/present.wgsl");
 			this._shaderModule = await this._host.createShaderModule({
 				label: "WebGPUPresentShader",
 				code: composite.source.code,

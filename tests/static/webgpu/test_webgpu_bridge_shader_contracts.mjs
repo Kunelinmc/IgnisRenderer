@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
 import {
-	readFileSync
-} from "node:fs";
+	webgpuClusteredLightingCullShader,
+	webgpuEnvironmentShader,
+	webgpuPostprocessSsrShader,
+	webgpuPostprocessVolumetricShader,
+	webgpuSceneShader,
+} from "../../../src/shaders/webgpu/sources.ts";
+import particleRender from "../../../src/shaders/webgpu/particles/render.wgsl?raw";
+import ssao from "../../../src/shaders/webgpu/postprocess/ssao.wgsl?raw";
+import ssgi from "../../../src/shaders/webgpu/postprocess/ssgi.wgsl?raw";
+import fragmentPbr from "../../../src/shaders/webgpu/scene/fragmentPbr.wgsl?raw";
+import planarComposite from "../../../src/shaders/webgpu/utility/planarReflectionComposite.wgsl?raw";
 import {
 	ShaderSource
 } from "../../../src/shaders/ShaderSource.ts";
@@ -110,14 +121,13 @@ function readLayoutFieldNames(layout) {
 	return layout.rootSchema.fields.map((field) => field.name);
 }
 
-async function loadCompiledWebGPUShader(key) {
-	const { source } = await ShaderSource.load(key);
+function compileWebGPUShader(code) {
 	return new ShaderBackendCompileStage({
 		runtime: new ShaderRuntime({ mode: "strict" }),
 		profile: WEBGPU_TEST_PROFILE,
 		mode: "strict",
 	}).compile({
-		code: source.code,
+		code,
 		language: "wgsl",
 		stage: "unknown",
 		sourceKind: "builtin-scene",
@@ -143,15 +153,22 @@ async function testSharedFrameUniformABI() {
 		assert.equal(WEBGPU_FRAME_CAMERA_UNIFORM_LAYOUT.byteOffsetOf(name), offset);
 	}
 	assert.equal(WEBGPU_FRAME_CAMERA_UNIFORM_LAYOUT.byteSize, 272);
-	for (const key of [
-		"webgpu.scene", "webgpu.scene.depth",
-		"webgpu.environment", "webgpu.particle", "webgpu.clusteredLightingCull",
-		"webgpu.utility.planarReflectionComposite",
-		"webgpu.postprocess.ssr", "webgpu.postprocess.ssgi",
-		"webgpu.postprocess.screenSpaceRefractions", "webgpu.postprocess.volumetric",
-	]) {
-		const code = await loadCompiledWebGPUShader(key);
-		if (key === "webgpu.scene" || key === "webgpu.scene.depth") {
+	const depthPath = "./webgpu/scene/depthPrepass.wgsl";
+	const shaders = await Promise.all([
+		ShaderSource.load(webgpuSceneShader),
+		ShaderSource.load(webgpuEnvironmentShader),
+		ShaderSource.load(webgpuClusteredLightingCullShader),
+		ShaderSource.load(webgpuPostprocessSsrShader),
+		ShaderSource.load(webgpuPostprocessVolumetricShader),
+		ShaderSource.loadFile(depthPath),
+		ShaderSource.loadFile("./webgpu/particles/render.wgsl"),
+		ShaderSource.loadFile("./webgpu/utility/planarReflectionComposite.wgsl"),
+		ShaderSource.loadFile("./webgpu/postprocess/ssgi.wgsl"),
+		ShaderSource.loadFile("./webgpu/postprocess/ssrf.wgsl"),
+	]);
+	for (const { key, source } of shaders) {
+		const code = compileWebGPUShader(source.code);
+		if (key === webgpuSceneShader.key || key === depthPath) {
 			assert.ok(/@invariant\s+@builtin\(position\)\s+position:/.test(code),
 				`${key}: raster position must preserve depth equality across vertex programs`);
 		}
@@ -171,7 +188,7 @@ async function testSharedFrameUniformABI() {
 		assert.equal(/__WEBGPU_|#import/.test(code), false, `${key}: unresolved shader imports`);
 	}
 }
-ShaderSource.resetConfiguration();
+ShaderSource.configure({});
 Logger.reset();
 
 function testInteriorMappingUniformABI() {
@@ -491,14 +508,14 @@ function testFeatureGate() {
 }
 
 async function testSceneSourcesPreserveSourceLocations() {
-	for (const [key, entryPoint, path] of [
-		["webgpu.scene", "fsMainPBR", "./webgpu/scene/fragmentSingleTarget.wgsl"],
+	for (const [definition, entryPoint, path] of [
+		[webgpuSceneShader, "fsMainPBR", "./webgpu/scene/fragmentSingleTarget.wgsl"],
 	]) {
 		const original = readFileSync(new URL(`../../../src/shaders/${path.slice(2)}`,
 			import.meta.url), "utf8").split(/\r?\n/);
 		const sourceLine = original.findIndex(line => line.includes(`fn ${entryPoint}(`)) + 1;
 		assert.ok(sourceLine > 0);
-		const { source } = await ShaderSource.load(key);
+		const { source } = await ShaderSource.load(definition);
 		const lines = source.code.split(/\r?\n/);
 		const generatedLine = lines.findIndex(line => line.includes(`fn ${entryPoint}(`)) + 1;
 		const mapped = mapShaderGeneratedLocation(source.sourceMap, generatedLine, 1);
@@ -513,7 +530,9 @@ async function testSceneSourcesPreserveSourceLocations() {
 }
 
 async function testSceneShaderCoverage() {
-	const WEBGPU_SCENE_SHADER = await loadCompiledWebGPUShader("webgpu.scene");
+	const WEBGPU_SCENE_SHADER = compileWebGPUShader(
+		(await ShaderSource.load(webgpuSceneShader)).source.code,
+	);
 	// These numeric types are part of the GPU buffer ABI: float flags/counts
 	// would reinterpret integer payload bytes rather than decode their values.
 	assert.match(WEBGPU_SCENE_SHADER, /lightCounts:\s*vec4<u32>/);
@@ -533,17 +552,11 @@ async function testSceneShaderCoverage() {
 			`${name} CPU and WGSL member order must match`,
 		);
 	}
-	const WEBGPU_ENVIRONMENT_SHADER = await loadCompiledWebGPUShader(
-		"webgpu.environment"
+	const WEBGPU_ENVIRONMENT_SHADER = compileWebGPUShader(
+		(await ShaderSource.load(webgpuEnvironmentShader)).source.code,
 	);
-	const WEBGPU_SSAO_SHADER = (await ShaderSource.load(
-		"webgpu.postprocess.ssao"
-	)).source.code;
-	const WEBGPU_SSGI_SHADER = (await ShaderSource.load(
-		"webgpu.postprocess.ssgi"
-	)).source.code;
 	const WEBGPU_SSR_SHADER = (await ShaderSource.load(
-		"webgpu.postprocess.ssr"
+		webgpuPostprocessSsrShader
 	)).source.code;
 
 	assert.ok(
@@ -605,8 +618,8 @@ async function testSceneShaderCoverage() {
 	assert.ok(WEBGPU_SCENE_SHADER.includes("let slopeBias = max(paramsC.x, 0.0);"));
 	assert.ok(WEBGPU_SCENE_SHADER.includes("return encodeOctahedralNormal(cameraWorldToViewDirection("));
 	for (const postProcessShader of [
-		WEBGPU_SSAO_SHADER,
-		WEBGPU_SSGI_SHADER,
+		ssao,
+		ssgi,
 		WEBGPU_SSR_SHADER,
 	]) {
 		assert.ok(postProcessShader.includes("fn octahedralWrap("));
@@ -667,13 +680,12 @@ async function testSceneShaderCoverage() {
 	);
 }
 
-async function testDirectPBRLightTransportInputs() {
+function testDirectPBRLightTransportInputs() {
 	const sharedContribution = new RegExp(
 		"^evaluatePBRDirectLight\\(\\s*pbrSurface,\\s*lightDirection,\\s*radiance," +
 			"\\s*(?:shadow|vec3<f32>\\(1\\.0\\)),\\s*ior,\\s*volumeAttenuation\\s*\\)$",
 	);
-	const { source } = await ShaderSource.load("webgpu.scene.part.fragmentPbr");
-	const contributions = [...source.code.matchAll(/directLight\s*\+=\s*([^;]+);/g)];
+	const contributions = [...fragmentPbr.matchAll(/directLight\s*\+=\s*([^;]+);/g)];
 	assert.ok(contributions.length >= 4, "PBR must contribute direct lighting");
 	for (const [, contribution] of contributions) {
 		assert.match(
@@ -686,7 +698,7 @@ async function testDirectPBRLightTransportInputs() {
 }
 
 async function testForwardMRTOutputABI() {
-	const sceneShader = (await ShaderSource.load("webgpu.scene")).source.code;
+	const sceneShader = (await ShaderSource.load(webgpuSceneShader)).source.code;
 	const slots = [
 		["gAlbedoAlpha", 1],
 		["gNormalRoughMetal", 2],
@@ -835,8 +847,8 @@ function testShadowDepthLayoutMatchesTransmittanceShaderBinding() {
 	assert.equal(shadowDepthShader.includes("localInstanceIndex *"), false);
 }
 
-async function testParticleShaderDepthConsistency() {
-	const WEBGPU_PARTICLE_SHADER = await loadCompiledWebGPUShader("webgpu.particle");
+function testParticleShaderDepthConsistency() {
+	const WEBGPU_PARTICLE_SHADER = compileWebGPUShader(particleRender);
 	assert.doesNotMatch(
 		WEBGPU_PARTICLE_SHADER,
 		/shadow|Shadow|sampler_comparison|texture_depth_2d/,
@@ -881,30 +893,23 @@ async function testParticleShaderDepthConsistency() {
 }
 
 async function testWebGPUShaderConstantTokenInjection() {
-	const rawSceneShader = (await ShaderSource.load("webgpu.scene")).source.code;
-	const rawEnvironmentShader = (await ShaderSource.load("webgpu.environment")).source.code;
-	const rawParticleShader = (await ShaderSource.load("webgpu.particle")).source.code;
-	const rawSSRShader = (await ShaderSource.load("webgpu.postprocess.ssr")).source.code;
+	const rawSceneShader = (await ShaderSource.load(webgpuSceneShader)).source.code;
+	const rawEnvironmentShader = (await ShaderSource.load(webgpuEnvironmentShader)).source.code;
+	const rawSSRShader = (await ShaderSource.load(webgpuPostprocessSsrShader)).source.code;
 	const rawClusteredCullShader =
-		(await ShaderSource.load("webgpu.clusteredLightingCull")).source.code;
-	const rawPlanarReflectionCompositeShader =
-		(
-			await ShaderSource.load(
-				"webgpu.utility.planarReflectionComposite"
-			)
-		).source.code;
+		(await ShaderSource.load(webgpuClusteredLightingCullShader)).source.code;
 	// Captures disable temporal jitter. Their lookup UV must be computed before
 	// jitter moves the reflector geometry to match the main-view depth buffer.
-	const captureNdc = rawPlanarReflectionCompositeShader.indexOf("let ndc =");
-	const rasterJitter = rawPlanarReflectionCompositeShader.indexOf("frame.jitterNdc");
+	const captureNdc = planarComposite.indexOf("let ndc =");
+	const rasterJitter = planarComposite.indexOf("frame.jitterNdc");
 	assert.ok(captureNdc >= 0 && rasterJitter > captureNdc,
 		"planar reflection UV must remain unjittered while raster position uses current jitter");
 	assert.deepEqual(
-		readWGSLStructFieldNames(rawPlanarReflectionCompositeShader, "ObjectUniforms"),
+		readWGSLStructFieldNames(planarComposite, "ObjectUniforms"),
 		readLayoutFieldNames(WEBGPU_OBJECT_UNIFORM_LAYOUT),
 	);
 	assert.deepEqual(
-		readWGSLStructFieldNames(rawPlanarReflectionCompositeShader, "MaterialCommonUniforms"),
+		readWGSLStructFieldNames(planarComposite, "MaterialCommonUniforms"),
 		readLayoutFieldNames(WEBGPU_MATERIAL_COMMON_UNIFORM_LAYOUT),
 	);
 
@@ -934,7 +939,7 @@ async function testWebGPUShaderConstantTokenInjection() {
 		"builtin-environment"
 	);
 	const WEBGPU_PARTICLE_SHADER = await compileShader(
-		rawParticleShader,
+		particleRender,
 		"test-webgpu-particle-shader",
 		"particle"
 	);
@@ -949,7 +954,7 @@ async function testWebGPUShaderConstantTokenInjection() {
 		"clustered"
 	);
 	const WEBGPU_PLANAR_REFLECTION_COMPOSITE_SHADER = await compileShader(
-		rawPlanarReflectionCompositeShader,
+		planarComposite,
 		"test-webgpu-planar-reflection-composite-shader",
 		"builtin-scene"
 	);
@@ -1060,17 +1065,17 @@ async function run() {
 		await testFeatureGate();
 		await testSceneSourcesPreserveSourceLocations();
 		await testSceneShaderCoverage();
-		await testDirectPBRLightTransportInputs();
+		testDirectPBRLightTransportInputs();
 		await testSharedFrameUniformABI();
 		testInteriorMappingUniformABI();
 		await testForwardMRTOutputABI();
 		await testScenePipelineLimitConstantsMatchLayout();
 		await testShadowDepthLayoutMatchesTransmittanceShaderBinding();
-		await testParticleShaderDepthConsistency();
+		testParticleShaderDepthConsistency();
 		await testWebGPUShaderConstantTokenInjection();
 		console.log("WebGPU bridge shader contracts tests passed");
 	} finally {
-		ShaderSource.resetConfiguration();
+		ShaderSource.configure({});
 		Logger.reset();
 		if (previousGPUShaderStage === undefined) {
 			delete globalThis.GPUShaderStage;

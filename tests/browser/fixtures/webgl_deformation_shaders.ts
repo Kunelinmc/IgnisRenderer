@@ -16,7 +16,7 @@ export function setup() {
 			createShaderDirectiveProfileFromManifest,
 			prepareShaderDirectiveProfileBase,
 		} = await import("../../../src/shaders/ShaderManifest.ts");
-		const { WEBGL_SHADER_MANIFEST } = await import(
+		const { WEBGL_SHADER_MANIFEST, profileSources, webglSceneShader, webglShadowDepthShader } = await import(
 			"../../../src/shaders/webgl/sources.ts"
 		);
 		const backendConstants = await import("../../../src/backends/constants.ts");
@@ -24,7 +24,7 @@ export function setup() {
 			WEBGL_SHADER_MANIFEST,
 			await prepareShaderDirectiveProfileBase(
 				WEBGL_SHADER_MANIFEST,
-				(key) => ShaderSource.load(key),
+				(key) => ShaderSource.load(profileSources[key]),
 			),
 			{
 				maxDirectionalLights: backendConstants.MAX_DIRECTIONAL_LIGHTS,
@@ -88,11 +88,11 @@ export function setup() {
 			skinProfile: "skin8" as const,
 			morphSemanticMask: 3,
 		};
-		const scene = await ShaderSource.load("webgl.scene", {
+		const scene = await ShaderSource.load(webglSceneShader, {
 			specialization: variant,
 		});
 		const shadow = await ShaderSource.load(
-			"webgl.shadow.depth",
+			webglShadowDepthShader,
 			{
 				specialization: { skinProfile: "skin8", morphPosition: true },
 			},

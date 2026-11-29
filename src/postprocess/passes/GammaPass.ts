@@ -10,7 +10,7 @@ import {
 import type { WebGPUPostProcessServices } from "../../backends/webgpu/WebGPUPostProcessContracts";
 import type {
 	WebGLProgramCompiler,
-	WebGLProgramSlot,
+	WebGLFullscreenProgramSlot,
 } from "../../backends/webgl/WebGLProgramCompiler";
 import { ShaderSource } from "../../shaders/ShaderSource";
 import { PostProcessPass, type PostProcessPassConfig } from "../PostProcessPass";
@@ -27,6 +27,7 @@ import type {
 } from "../types";
 import {
 	bindWebGLPostTarget,
+	webglPostProcessFragment,
 	resolveWebGLTarget,
 	resolveWebGPUTarget,
 	type EmptyOptions,
@@ -236,7 +237,7 @@ export class WebGPUGammaImplementation implements PostProcessPassImplementation<
 			this._resources.set(shared, resources);
 		}
 		if (!resources.module) {
-			const shader = await ShaderSource.load("webgpu.postprocess.gamma");
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/gamma.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUGammaShader",
 				code: shader.source.code,
@@ -273,24 +274,24 @@ export class WebGLGammaImplementation implements PostProcessPassImplementation<
 		return WEBGL_VERSIONED_EXECUTION;
 	}
 	private _programCompiler: WebGLProgramCompiler | null = null;
-	private _programSlot: WebGLProgramSlot<WebGLGammaProgram> | null = null;
+	private _programSlot: WebGLFullscreenProgramSlot<WebGLGammaProgram> | null = null;
 
-	public warmup(context: WebGLScreenPostProcessContext | undefined): void {
+	public async warmup(context: WebGLScreenPostProcessContext | undefined): Promise<void> {
 		if (context) {
-			this._getProgramSlot(context.programCompiler).warmup();
+			await this._getProgramSlot(context.programCompiler).warmupAsync();
 		}
 	}
 
-	public execute(
+	public async execute(
 		_request: PostProcessPassRequest<EmptyOptions>,
 		context: WebGLScreenPostProcessContext | undefined,
-	): PostProcessPassResult {
+	): Promise<PostProcessPassResult> {
 		const target = resolveWebGLTarget(context);
 		if (!target) {
 			return { ran: false };
 		}
 		const gl = context.gl;
-		const program = this._getProgramSlot(context.programCompiler).tryGet();
+		const program = await this._getProgramSlot(context.programCompiler).tryGetAsync();
 		if (!program) {
 			return { ran: false };
 		}
@@ -324,14 +325,15 @@ export class WebGLGammaImplementation implements PostProcessPassImplementation<
 		this._programCompiler = null;
 	}
 
-	private _getProgramSlot(compiler: WebGLProgramCompiler): WebGLProgramSlot<WebGLGammaProgram> {
+	private _getProgramSlot(compiler: WebGLProgramCompiler): WebGLFullscreenProgramSlot<WebGLGammaProgram> {
 		if (this._programCompiler !== compiler) {
 			this._programSlot?.destroy();
 			this._programCompiler = compiler;
-			this._programSlot = compiler.createSlot({
+			this._programSlot = compiler.createFullscreenSlot({
 				label: "WebGLGammaProgram",
-				vertex: () => ShaderSource.get("webgl.part.presentVertex").source.code,
-				fragment: () => ShaderSource.get("webgl.part.gammaFragment").source.code,
+				fragment: webglPostProcessFragment(
+					"gammaFragment", () => import("../../shaders/webgl/postprocess/gammaFragment.glsl?raw"),
+				),
 				reflect: (gl, program) => ({
 					program,
 					uniforms: {

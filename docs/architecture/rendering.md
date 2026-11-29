@@ -107,11 +107,14 @@ scene, material, post-process, and backend services own their pipeline and
 binding integration. TypeScript orchestration references shader assets instead
 of embedding long source strings.
 
-Each GPU backend declares its built-in assets, source products,
-specialization rules, and directive-profile inputs in one pure-data shader
-manifest. `ShaderSource` interprets those manifests and owns source loading and
-caching. Backend services derive specialization parameters but must not rewrite
-built-in shader text directly.
+Each GPU backend declares shader compositions, their assets, specialization
+rules, and directive-profile inputs in a pure-data manifest. Each pass or
+service references its standalone shaders by path. The browser build turns
+those references into lazy imports in their owning modules. WebGL initialization
+and its consumers share definitions for preloaded shaders. WebGL fullscreen
+slots prepare optional effect fragments on demand.
+`ShaderSource` owns loading, composition, and caching. Backend services
+derive specialization parameters but must not rewrite built-in shader text.
 
 WebGPU scene shader assets are composed at complete function boundaries. The
 scene entry function prepares shared fragment data and passes it explicitly to

@@ -2,7 +2,7 @@ import type { IBindingGroup, IComputePipeline, ISampler } from "../types";
 import { AddressMode, FilterMode } from "../types";
 import { createWebGPUInternalBindingGroup, type IWebGPUComputeFacade } from "./ComputeFacade";
 import type { WebGPUPostProcessServices } from "./WebGPUPostProcessContracts";
-import { WebGPUDenoiser } from "./WebGPUDenoiser";
+import type { WebGPUDenoiser } from "./WebGPUDenoiser";
 import { WebGPUHiZBuilder } from "./WebGPUHiZBuilder";
 import type { DisplayOutputState } from "../../rendering/DisplayOutput";
 import {
@@ -60,12 +60,9 @@ export class WebGPUPostProcessRuntime implements WebGPUPostProcessServices {
 		return this._getDisplayOutputState();
 	}
 
-	/** @internal Returns the device-lifetime shared post-process denoiser. */
-	public getDenoiser(): WebGPUDenoiser {
-		if (!this._denoiser) {
-			this._denoiser = new WebGPUDenoiser(this._compute);
-		}
-		return this._denoiser;
+	/** @internal Shares the denoiser supplied by a consuming WebGPU pass for the device lifetime. */
+	public getDenoiser(Denoiser: typeof WebGPUDenoiser): WebGPUDenoiser {
+		return this._denoiser ??= new Denoiser(this._compute);
 	}
 
 	/** @internal Returns the frame-graph-owned shared Hi-Z builder. */

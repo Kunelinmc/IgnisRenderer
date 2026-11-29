@@ -9,8 +9,7 @@
   },
   "scripts": {
     "dev": "bun x vite",
-    "build": "bun run build:shaders && bun x vite build",
-    "build:shaders": "bun scripts/generate_shader_manifest.mjs",
+    "build": "bun x vite build",
     "typecheck": "tsc --noEmit",
     "typecheck:browser": "tsc --noEmit --project tests/browser/tsconfig.json",
     "test": "bun run test:static",
@@ -60,13 +59,21 @@
   },
   "peerDependencies": {
     "@dimforge/rapier3d-compat": "*",
-    "ammo.js": "*"
+    "ammo.js": "*",
+    "rollup": "^4.43.0",
+    "vite": "^7.3.1"
   },
   "peerDependenciesMeta": {
     "@dimforge/rapier3d-compat": {
       "optional": true
     },
     "ammo.js": {
+      "optional": true
+    },
+    "rollup": {
+      "optional": true
+    },
+    "vite": {
       "optional": true
     }
   }

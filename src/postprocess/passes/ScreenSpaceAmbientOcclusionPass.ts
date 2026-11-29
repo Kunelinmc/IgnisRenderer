@@ -23,9 +23,10 @@ import {
 } from "../../backends/webgpu/WebGPUPostProcessContracts";
 import type {
 	WebGLProgramCompiler,
-	WebGLProgramSlot,
+	WebGLFullscreenProgramSlot,
 } from "../../backends/webgl/WebGLProgramCompiler";
 import { ceilDiv } from "../../maths/Misc";
+import { WebGPUDenoiser } from "../../backends/webgpu/WebGPUDenoiser";
 import { ShaderSource } from "../../shaders/ShaderSource";
 import {
 	PostProcessPass,
@@ -50,6 +51,7 @@ import type {
 	PostProcessResourceAccessor,
 	PostProcessTransientDescriptor,
 } from "../types";
+import { webglPostProcessFragment } from "./ScreenPassShared";
 
 const SSAO_NOISE_SIZE = 4;
 const SSAO_SOFTWARE_MAX_SAMPLES = 48;
@@ -725,7 +727,7 @@ export class WebGPUScreenSpaceAmbientOcclusionImplementation
 		);
 		context.encoder.endComputePass();
 
-		await context.shared.getDenoiser().encode({
+		await context.shared.getDenoiser(WebGPUDenoiser).encode({
 			scope: "ssao",
 			encoder: context.encoder,
 			source: aoRaw,
@@ -787,9 +789,9 @@ export class WebGPUScreenSpaceAmbientOcclusionImplementation
 			this._resources.set(shared, resources);
 		}
 		await shared.ensureCommonResources();
-		await shared.getDenoiser().ensureResources();
+		await shared.getDenoiser(WebGPUDenoiser).ensureResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.load("webgpu.postprocess.ssao");
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/ssao.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUSSAOShader",
 				code: shader.source.code,
@@ -859,35 +861,38 @@ export class WebGLScreenSpaceAmbientOcclusionImplementation
 		} satisfies PostProcessExecutionDeclaration;
 	}
 	private _programCompiler: WebGLProgramCompiler | null = null;
-	private _rawProgramSlot: WebGLProgramSlot<WebGLSSAORawProgram> | null = null;
-	private _blurProgramSlot: WebGLProgramSlot<WebGLSSAOBlurProgram> | null = null;
-	private _combineProgramSlot: WebGLProgramSlot<WebGLSSAOCombineProgram> | null = null;
+	private _rawProgramSlot: WebGLFullscreenProgramSlot<WebGLSSAORawProgram> | null = null;
+	private _blurProgramSlot: WebGLFullscreenProgramSlot<WebGLSSAOBlurProgram> | null = null;
+	private _combineProgramSlot: WebGLFullscreenProgramSlot<WebGLSSAOCombineProgram> | null = null;
 	private _frameIndex = 0;
 
-	public warmup(context: WebGLSSAOContext | undefined): void {
+	public async warmup(context: WebGLSSAOContext | undefined): Promise<void> {
 		if (!context) {
 			return;
 		}
+
 		this._ensureProgramSlots(context.programCompiler);
-		this._rawProgramSlot!.warmup();
-		this._blurProgramSlot!.warmup();
-		this._combineProgramSlot!.warmup();
+		await Promise.all([
+			this._rawProgramSlot!.warmupAsync(),
+			this._blurProgramSlot!.warmupAsync(),
+			this._combineProgramSlot!.warmupAsync(),
+		]);
 	}
 
-	public execute(
+	public async execute(
 		request: PostProcessPassRequest,
 		context: WebGLSSAOContext | undefined
-	): PostProcessPassResult {
+	): Promise<PostProcessPassResult> {
 		if (!context) {
 			return { ran: false };
 		}
 		return this._runSSAOKernel(request, context);
 	}
 
-	private _runSSAOKernel(
+	private async _runSSAOKernel(
 		request: PostProcessPassRequest,
 		context: WebGLSSAOContext
-	): PostProcessPassResult {
+	): Promise<PostProcessPassResult> {
 		const depthTexture = context.resources.getGBuffer("depth");
 		const normalTexture = context.resources.getGBuffer("normal");
 		const ssaoRawTexture = context.resources.getTransient(SSAO_RAW_TRANSIENT_ID);
@@ -909,9 +914,11 @@ export class WebGLScreenSpaceAmbientOcclusionImplementation
 		}
 		const gl = context.gl;
 		this._ensureProgramSlots(context.programCompiler);
-		const rawProgram = this._rawProgramSlot!.tryGet();
-		const blurProgram = this._blurProgramSlot!.tryGet();
-		const combineProgram = this._combineProgramSlot!.tryGet();
+		const [rawProgram, blurProgram, combineProgram] = await Promise.all([
+			this._rawProgramSlot!.tryGetAsync(),
+			this._blurProgramSlot!.tryGetAsync(),
+			this._combineProgramSlot!.tryGetAsync(),
+		]);
 		if (!rawProgram || !blurProgram || !combineProgram) {
 			return { ran: false };
 		}
@@ -1119,11 +1126,11 @@ export class WebGLScreenSpaceAmbientOcclusionImplementation
 		}
 		this.destroy();
 		this._programCompiler = compiler;
-		const vertex = () => ShaderSource.get("webgl.part.presentVertex").source.code;
-		this._rawProgramSlot = compiler.createSlot({
+		this._rawProgramSlot = compiler.createFullscreenSlot({
 			label: "WebGLSSAORawProgram",
-			vertex,
-			fragment: () => ShaderSource.get("webgl.part.ssaoRawFragment").source.code,
+			fragment: webglPostProcessFragment(
+				"ssaoRawFragment", () => import("../../shaders/webgl/postprocess/ssaoRawFragment.glsl?raw"),
+			),
 			reflect: (gl, program) => ({
 				program,
 				uniforms: {
@@ -1141,10 +1148,11 @@ export class WebGLScreenSpaceAmbientOcclusionImplementation
 				},
 			}),
 		});
-		this._blurProgramSlot = compiler.createSlot({
+		this._blurProgramSlot = compiler.createFullscreenSlot({
 			label: "WebGLSSAOBlurProgram",
-			vertex,
-			fragment: () => ShaderSource.get("webgl.part.ssaoBlurFragment").source.code,
+			fragment: webglPostProcessFragment(
+				"ssaoBlurFragment", () => import("../../shaders/webgl/postprocess/ssaoBlurFragment.glsl?raw"),
+			),
 			reflect: (gl, program) => ({
 				program,
 				uniforms: {
@@ -1156,11 +1164,11 @@ export class WebGLScreenSpaceAmbientOcclusionImplementation
 				},
 			}),
 		});
-		this._combineProgramSlot = compiler.createSlot({
+		this._combineProgramSlot = compiler.createFullscreenSlot({
 			label: "WebGLSSAOCombineProgram",
-			vertex,
-			fragment: () =>
-				ShaderSource.get("webgl.part.ssaoCombineFragment").source.code,
+			fragment: webglPostProcessFragment(
+				"ssaoCombineFragment", () => import("../../shaders/webgl/postprocess/ssaoCombineFragment.glsl?raw"),
+			),
 			reflect: (gl, program) => ({
 				program,
 				uniforms: {

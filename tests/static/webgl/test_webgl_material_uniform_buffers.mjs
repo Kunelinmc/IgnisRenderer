@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { webglSceneShader } from "../../../src/shaders/webgl/sources.ts";
 import { Texture } from "../../../src/core/Texture.ts";
 import { BasicMaterial } from "../../../src/materials/BasicMaterial.ts";
 import { Material, ShadingModel } from "../../../src/materials/Material.ts";
@@ -433,7 +434,7 @@ function testDrawPathBindsCachedUniformBuffersWithoutReuploading() {
 async function testExactAndCompatibilityShaderABIsRemainDistinct() {
 	const exact = createTestBuiltinSceneVariant({ material: { model: "pbr" } });
 	await prepareTestBuiltinSceneVariant(exact);
-	const exactSource = ShaderSource.get("webgl.scene", {
+	const exactSource = ShaderSource.get(webglSceneShader, {
 		specialization: exact,
 	}).stages.fragment.code;
 	assert.ok(exactSource.includes("uniform IgnisMaterialCommon"));
@@ -441,7 +442,7 @@ async function testExactAndCompatibilityShaderABIsRemainDistinct() {
 
 	const full = createTestBuiltinSceneVariant({ material: { model: "full" } });
 	await prepareTestBuiltinSceneVariant(full);
-	const fullSource = ShaderSource.get("webgl.scene", {
+	const fullSource = ShaderSource.get(webglSceneShader, {
 		specialization: full,
 	}).stages.fragment.code;
 	assert.ok(!fullSource.includes("uniform IgnisMaterialCommon"));

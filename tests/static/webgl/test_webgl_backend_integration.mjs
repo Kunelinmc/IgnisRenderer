@@ -350,7 +350,7 @@ function testFullscreenPresentationRepaintsIncrementalCanvas() {
 			_sceneColorTexture: null,
 		},
 		programCompiler: {
-			createSlot: () => ({
+			createFullscreenSlot: () => ({
 				get: () => program,
 				tryGet: () => program,
 				warmup: () => ({ poll: () => program }),

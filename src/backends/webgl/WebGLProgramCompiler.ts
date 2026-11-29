@@ -1,4 +1,6 @@
 import { Logger } from "../../foundation/Logger";
+import { ShaderSource, type ShaderFile } from "../../shaders/ShaderSource";
+import { webglPartPresentVertexShader } from "../../shaders/webgl/sources";
 import {
 	ShaderBackendCompileStage,
 	ShaderCompileError,
@@ -48,6 +50,21 @@ export interface WebGLProgramSlot<
 	invalidate(): void;
 	destroy(): void;
 }
+
+type WebGLShaderFile = ShaderFile<`webgl.${string}`>;
+
+/** @internal WebGL pass authors obtain this slot from `createFullscreenSlot()`. */
+export interface WebGLFullscreenProgramSlot<T extends WebGLProgramResource> extends WebGLProgramSlot<T> {
+	/** Prepares missing shader files, then issues normal nonblocking program warmup. */
+	warmupAsync(): Promise<WebGLProgramWarmupHandle>;
+	/** Prepares missing shader files and returns null if GPU compilation is still pending. */
+	tryGetAsync(): Promise<T | null>;
+}
+
+type WebGLFullscreenProgramDescriptor<T extends WebGLProgramResource> =
+	Pick<WebGLProgramDescriptor<T>, "label" | "reflect"> & {
+		readonly fragment: WebGLShaderFile | WebGLProgramDescriptor<T>["fragment"];
+	};
 
 export type WebGLProgramCompileState = "idle" | "pending" | "ready" | "failed";
 
@@ -173,15 +190,51 @@ export class WebGLProgramCompiler {
 	public createSlot<TProgram extends WebGLProgramResource>(
 		descriptor: WebGLProgramDescriptor<TProgram>
 	): WebGLProgramSlot<TProgram> {
+		return this._createSlot(descriptor);
+	}
+
+	private _createSlot<TProgram extends WebGLProgramResource>(
+		descriptor: WebGLProgramDescriptor<TProgram>,
+		files?: readonly WebGLShaderFile[],
+	): WebGLProgramSlotImpl<TProgram> {
 		this._assertAlive();
 		if (this._slots.has(descriptor.label)) {
 			throw new Error(
 				`WebGL program slot "${descriptor.label}" is already registered.`
 			);
 		}
-		const slot = new WebGLProgramSlotImpl(this, descriptor);
+		const slot = new WebGLProgramSlotImpl(this, descriptor, files);
 		this._slots.set(descriptor.label, slot);
 		return slot;
+	}
+
+	/**
+	 * Registers a fullscreen-triangle program using the shared vertex shader that emits `vUv`.
+	 * Supply a WebGL file or a synchronous fragment callback. The returned slot
+	 * prepares the files on asynchronous first use.
+	 * The pass owns the slot and texture bindings.
+	 * @internal WebGL pass infrastructure. Applications normally add effects through post-processing.
+	 */
+	public createFullscreenSlot<TProgram extends WebGLProgramResource>(
+		descriptor: WebGLFullscreenProgramDescriptor<TProgram>,
+	): WebGLFullscreenProgramSlot<TProgram> {
+		const { fragment } = descriptor;
+		const files: WebGLShaderFile[] = [webglPartPresentVertexShader];
+		if (typeof fragment !== "function") {
+			if (!fragment?.key?.startsWith("webgl.") || typeof fragment.load !== "function") {
+				throw new Error(
+					`Fullscreen slot "${descriptor.label}" requires a WebGL fragment file or callback.`,
+				);
+			}
+			files.push(fragment);
+		}
+		return this._createSlot({
+			label: descriptor.label,
+			vertex: () => preparedShaderSource(webglPartPresentVertexShader),
+			fragment: typeof fragment === "function" ? fragment :
+				() => preparedShaderSource(fragment),
+			reflect: descriptor.reflect,
+		}, files);
 	}
 
 	/** @internal WebGL context used to reflect implementation-owned programs. */
@@ -928,21 +981,50 @@ export class WebGLProgramCompiler {
 }
 
 class WebGLProgramSlotImpl<TProgram extends WebGLProgramResource>
-	implements WebGLProgramSlot<TProgram>, WebGLProgramSlotOwner
+	implements WebGLFullscreenProgramSlot<TProgram>, WebGLProgramSlotOwner
 {
 	public readonly label: string;
 	private readonly _compiler: WebGLProgramCompiler;
 	private readonly _descriptor: WebGLProgramDescriptor<TProgram>;
 	private _resource: TProgram | null = null;
 	private _destroyed = false;
+	private _generation = 0;
 
 	public constructor(
 		compiler: WebGLProgramCompiler,
-		descriptor: WebGLProgramDescriptor<TProgram>
+		descriptor: WebGLProgramDescriptor<TProgram>,
+		private readonly _files?: readonly WebGLShaderFile[],
 	) {
 		this._compiler = compiler;
 		this._descriptor = descriptor;
 		this.label = descriptor.label;
+	}
+
+	public warmupAsync(): Promise<WebGLProgramWarmupHandle> {
+		return this._withPreparedSources(this.warmup);
+	}
+
+	public tryGetAsync(): Promise<TProgram | null> {
+		return this._withPreparedSources(this.tryGet);
+	}
+
+	private async _withPreparedSources<R>(use: (this: this) => R): Promise<R> {
+		this._assertAlive();
+		if (!this._resource && this._files) {
+			const generation = this._generation;
+			let pending: Promise<void>[] | undefined;
+			for (const file of this._files) {
+				if (!ShaderSource.has(file)) (pending ??= []).push(ShaderSource.prepare(file));
+			}
+			if (pending) {
+				await Promise.all(pending);
+				this._assertAlive();
+				if (generation !== this._generation) {
+					throw new Error(`WebGL program slot "${this.label}" was invalidated during preparation.`);
+				}
+			}
+		}
+		return use.call(this);
 	}
 
 	public get(): TProgram {
@@ -1012,6 +1094,7 @@ class WebGLProgramSlotImpl<TProgram extends WebGLProgramResource>
 
 	public invalidateFromCompiler(): void {
 		if (this._destroyed) return;
+		this._generation++;
 		this._deleteResource();
 	}
 
@@ -1032,6 +1115,11 @@ class WebGLProgramSlotImpl<TProgram extends WebGLProgramResource>
 			throw new Error(`WebGL program slot "${this.label}" has been destroyed.`);
 		}
 	}
+}
+
+function preparedShaderSource(file: WebGLShaderFile): WebGLShaderSourceDescriptor {
+	const { code, sourceMap } = ShaderSource.get(file).source;
+	return { code, metadata: { sourceMap } };
 }
 
 function resolveShaderSource(

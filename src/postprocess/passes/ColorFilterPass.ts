@@ -16,7 +16,7 @@ import {
 import type { WebGPUPostProcessServices } from "../../backends/webgpu/WebGPUPostProcessContracts";
 import type {
 	WebGLProgramCompiler,
-	WebGLProgramSlot,
+	WebGLFullscreenProgramSlot,
 } from "../../backends/webgl/WebGLProgramCompiler";
 import { ShaderSource } from "../../shaders/ShaderSource";
 import { PostProcessPass, type PostProcessPassConfig } from "../PostProcessPass";
@@ -33,6 +33,7 @@ import type {
 } from "../types";
 import {
 	bindWebGLPostTarget,
+	webglPostProcessFragment,
 	resolveWebGLTarget,
 	resolveWebGPUTarget,
 	type SoftwareBuiltinPostProcessContext,
@@ -308,9 +309,7 @@ export class WebGPUColorFilterImplementation
 		}
 		await shared.ensureCommonResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.load(
-				"webgpu.postprocess.colorFilter"
-			);
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/colorFilter.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUColorFilterShader",
 				code: shader.source.code,
@@ -345,18 +344,18 @@ export class WebGLColorFilterImplementation
 		return WEBGL_VERSIONED_EXECUTION;
 	}
 	private _programCompiler: WebGLProgramCompiler | null = null;
-	private _programSlot: WebGLProgramSlot<WebGLColorFilterProgram> | null = null;
+	private _programSlot: WebGLFullscreenProgramSlot<WebGLColorFilterProgram> | null = null;
 
-	public warmup(context: WebGLColorFilterContext | undefined): void {
+	public async warmup(context: WebGLColorFilterContext | undefined): Promise<void> {
 		if (context) {
-			this._getProgramSlot(context.programCompiler).warmup();
+			await this._getProgramSlot(context.programCompiler).warmupAsync();
 		}
 	}
 
-	public execute(
+	public async execute(
 		request: PostProcessPassRequest<ColorFilterOptions>,
 		context: WebGLColorFilterContext | undefined
-	): PostProcessPassResult {
+	): Promise<PostProcessPassResult> {
 		const target = resolveWebGLTarget(context);
 		if (!target) {
 			return { ran: false };
@@ -394,7 +393,7 @@ export class WebGLColorFilterImplementation
 		);
 
 		const gl = context.gl;
-		const program = this._getProgramSlot(context.programCompiler).tryGet();
+		const program = await this._getProgramSlot(context.programCompiler).tryGetAsync();
 		if (!program) {
 			return { ran: false };
 		}
@@ -429,15 +428,15 @@ export class WebGLColorFilterImplementation
 
 	private _getProgramSlot(
 		compiler: WebGLProgramCompiler
-	): WebGLProgramSlot<WebGLColorFilterProgram> {
+	): WebGLFullscreenProgramSlot<WebGLColorFilterProgram> {
 		if (this._programCompiler !== compiler) {
 			this._programSlot?.destroy();
 			this._programCompiler = compiler;
-			this._programSlot = compiler.createSlot({
+			this._programSlot = compiler.createFullscreenSlot({
 				label: "WebGLColorFilterProgram",
-				vertex: () => ShaderSource.get("webgl.part.presentVertex").source.code,
-				fragment: () =>
-					ShaderSource.get("webgl.part.colorFilterFragment").source.code,
+				fragment: webglPostProcessFragment(
+					"colorFilterFragment", () => import("../../shaders/webgl/postprocess/colorFilterFragment.glsl?raw"),
+				),
 				reflect: (gl, webglProgram) => ({
 					program: webglProgram,
 					uniforms: {

@@ -110,7 +110,7 @@ export class WebGPUDepthDirtyClearPass {
 
 		if (!this._shaderModule) {
 			const composite =
-				await ShaderSource.load("webgpu.utility.depthDirtyClear");
+				await ShaderSource.loadFile("./webgpu/utility/depthDirtyClear.wgsl");
 			this._shaderModule = await this._host.createShaderModule({
 				label: "WebGPUDepthDirtyClearShader",
 				code: composite.source.code,

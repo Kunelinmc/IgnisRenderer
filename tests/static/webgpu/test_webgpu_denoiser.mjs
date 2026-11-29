@@ -10,9 +10,7 @@ import {
 	resolveWebGPUDenoiseOptions,
 	writeWebGPUDenoiseParams,
 } from "../../../src/backends/webgpu/WebGPUDenoiser.ts";
-import {
-	embeddedShaderSources,
-} from "../../../src/shaders/generated/embeddedShaderSources.ts";
+import rawDenoiseShader from "../../../src/shaders/webgpu/postprocess/denoise.wgsl?raw";
 import {
 	WebGPUPostProcessRuntime,
 } from "../../../src/backends/webgpu/WebGPUPostProcessRuntime.ts";
@@ -132,7 +130,7 @@ function testOptionsAndParameterPacking() {
 
 function testShaderDefensiveFiltering() {
 	const shader =
-		embeddedShaderSources["./webgpu/postprocess/denoise.wgsl"];
+		rawDenoiseShader;
 	assert.ok(shader);
 	assert.match(shader, /max\(TILE_HALO \/ radius, 1\)/);
 	assert.match(shader, /centerIndex >= TILE_COUNT/);
@@ -309,8 +307,8 @@ async function testSourceOverwriteAndValidation() {
 async function testRuntimeOwnershipAndInvalidation() {
 	const backend = new FakeBackend();
 	const runtime = new WebGPUPostProcessRuntime(createWebGPUComputeFacade(backend));
-	const denoiser = runtime.getDenoiser();
-	assert.equal(runtime.getDenoiser(), denoiser);
+	const denoiser = runtime.getDenoiser(WebGPUDenoiser);
+	assert.equal(runtime.getDenoiser(WebGPUDenoiser), denoiser);
 
 	await denoiser.encode(createRequest(new FakeEncoder(), {
 		scope: "runtime-owned",
@@ -323,7 +321,7 @@ async function testRuntimeOwnershipAndInvalidation() {
 	assert.equal(backend.shaderModuleDestroyCalls, 1);
 	assert.equal(backend.computePipelineDestroyCalls, 2);
 	assert.equal(backend.bufferDestroyCalls, 1);
-	assert.equal(runtime.getDenoiser(), denoiser);
+	assert.equal(runtime.getDenoiser(WebGPUDenoiser), denoiser);
 
 	await denoiser.ensureResources();
 	runtime.destroy();

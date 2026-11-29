@@ -65,7 +65,7 @@ globalThis.GPUShaderStage = {
 	FRAGMENT: previousGPUShaderStage?.FRAGMENT ?? 2,
 	COMPUTE: previousGPUShaderStage?.COMPUTE ?? 4,
 };
-ShaderSource.resetConfiguration();
+ShaderSource.configure({});
 Logger.reset();
 
 function testRenderResourcesLeaveShaderRuntimeSubscriptionToBackend() {
@@ -448,7 +448,7 @@ async function run() {
 		testVolumetricLightingDataStaysScopedAndClearsWhenDisabled();
 		console.log("WebGPU bridge render resources tests passed");
 	} finally {
-		ShaderSource.resetConfiguration();
+		ShaderSource.configure({});
 		Logger.reset();
 		if (previousGPUShaderStage === undefined) {
 			delete globalThis.GPUShaderStage;

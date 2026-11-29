@@ -417,8 +417,7 @@ export class WebGPUParticleSimulator implements IParticleSimulator {
 		}
 
 		this._kernelPromise = (async () => {
-			const code = (await ShaderSource.load("webgpu.particleSimulation"))
-				.source.code;
+			const code = (await ShaderSource.loadFile("./webgpu/particles/simulation.wgsl")).source.code;
 			let reset: IComputeKernel | null = null;
 			let spawn: IComputeKernel | null = null;
 			try {

@@ -22,7 +22,6 @@ import type {
 	WebGLProgramSlot,
 } from "../../src/backends/webgl/WebGLProgramCompiler";
 
-import { ShaderSource } from "../../src/shaders/ShaderSource";
 
 import {
 	bindWebGLPostTarget,
@@ -326,9 +325,8 @@ export class WebGLCustomGaussianBlurImplementation
 		if (this._programCompiler !== compiler) {
 			this._programSlot?.destroy();
 			this._programCompiler = compiler;
-			this._programSlot = compiler.createSlot({
+			this._programSlot = compiler.createFullscreenSlot({
 				label: "WebGLCustomGaussianBlurProgram",
-				vertex: () => ShaderSource.get("webgl.part.presentVertex").source.code,
 				fragment: () => blurShaderGLSL,
 				reflect: (gl, webglProgram) => ({
 					program: webglProgram,

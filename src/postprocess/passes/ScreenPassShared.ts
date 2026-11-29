@@ -8,6 +8,7 @@ import type { WebGLProgramCompiler } from "../../backends/webgl/WebGLProgramComp
 import type { WebGPUVolumetricLightingData } from "../../backends/webgpu/types";
 import type { PostProcessResourceAccessor } from "../types";
 import type { DisplayOutputState } from "../../rendering/DisplayOutput";
+import { shaderFile, type RawShaderImporter } from "../../shaders/ShaderSource";
 
 export type EmptyOptions = Record<string, never>;
 
@@ -51,6 +52,11 @@ export interface WebGLScreenPostProcessContext {
 export interface ResolvedWebGLTarget {
 	readonly source: WebGLTexture;
 	readonly texture: WebGLTexture;
+}
+
+/** @internal Builds a fullscreen slot's file reference using the WebGL effect naming convention. */
+export function webglPostProcessFragment(name: string, load: RawShaderImporter) {
+	return shaderFile(`webgl.part.${name}`, `./webgl/postprocess/${name}.glsl`, load);
 }
 
 export function resolveWebGPUTarget(

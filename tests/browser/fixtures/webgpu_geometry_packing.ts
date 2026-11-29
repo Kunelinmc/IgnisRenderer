@@ -1,3 +1,4 @@
+import { ShaderSource } from "../../../src/shaders/ShaderSource.ts";
 import { createBrowserTestSession } from "../helpers/browserTestSession.ts";
 
 /** @internal Browser test fixture; invoke through withBrowserFixture(). */
@@ -11,7 +12,6 @@ export function setup() {
 		const { packWebGPUVertexGeometry } = await import(
 			"../../../src/backends/webgpu/WebGPUGeometryPacking.ts"
 		);
-		const { ShaderSource } = await import("../../../src/shaders/ShaderSource.ts");
 		const {
 			ShaderBackendCompileStage,
 			ShaderRuntime,
@@ -20,7 +20,7 @@ export function setup() {
 			createShaderDirectiveProfileFromManifest,
 			prepareShaderDirectiveProfileBase,
 		} = await import("../../../src/shaders/ShaderManifest.ts");
-		const { WEBGPU_SHADER_MANIFEST } = await import(
+		const { WEBGPU_SHADER_MANIFEST, profileSources, webgpuSceneShader } = await import(
 			"../../../src/shaders/webgpu/sources.ts"
 		);
 		const backendConstants = await import("../../../src/backends/constants.ts");
@@ -29,7 +29,7 @@ export function setup() {
 			WEBGPU_SHADER_MANIFEST,
 			await prepareShaderDirectiveProfileBase(
 				WEBGPU_SHADER_MANIFEST,
-				(key) => ShaderSource.load(key),
+				(key) => ShaderSource.load(profileSources[key]),
 			),
 			{
 				maxDirectionalLights: backendConstants.MAX_DIRECTIONAL_LIGHTS,
@@ -48,8 +48,12 @@ export function setup() {
 			mode: "strict",
 		});
 		const shaderCompilationErrors: string[] = [];
-		for (const id of ["webgpu.scene", "webgpu.shadow.depth"] as const) {
-			const composite = await ShaderSource.load(id);
+		const shaders = await Promise.all([
+			ShaderSource.load(webgpuSceneShader),
+			ShaderSource.loadFile("./webgpu/shadow/depth.wgsl"),
+		]);
+		for (const composite of shaders) {
+			const id = composite.key;
 			const processed = await compileStage.compileAsync({
 				code: composite.source.code,
 				language: "wgsl",

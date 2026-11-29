@@ -17,7 +17,7 @@ import {
 } from "../../backends/webgpu/WebGPUPostProcessContracts";
 import type {
 	WebGLProgramCompiler,
-	WebGLProgramSlot,
+	WebGLFullscreenProgramSlot,
 } from "../../backends/webgl/WebGLProgramCompiler";
 import { ceilDiv, finiteOr } from "../../maths/Misc";
 import { ShaderSource } from "../../shaders/ShaderSource";
@@ -39,6 +39,7 @@ import type {
 	PostProcessPassResult,
 	PostProcessResourceAccessor,
 } from "../types";
+import { webglPostProcessFragment } from "./ScreenPassShared";
 
 export const FOG_PASS_ID = "fog";
 export const FOG_PASS_ORDER = {
@@ -321,7 +322,7 @@ export class WebGPUFogImplementation
 		}
 		await shared.ensureCommonResources();
 		if (!resources.module) {
-			const shader = await ShaderSource.load("webgpu.postprocess.fog");
+			const shader = await ShaderSource.loadFile("./webgpu/postprocess/fog.wgsl");
 			resources.module = await shared.compute.createShaderModule({
 				label: "WebGPUFogShader",
 				code: shader.source.code,
@@ -365,28 +366,28 @@ export class WebGLFogImplementation
 	private _fogParams0 = new Float32Array(4);
 	private _fogParams1 = new Float32Array(4);
 	private _programCompiler: WebGLProgramCompiler | null = null;
-	private _programSlot: WebGLProgramSlot<WebGLFogProgram> | null = null;
+	private _programSlot: WebGLFullscreenProgramSlot<WebGLFogProgram> | null = null;
 
-	public warmup(context: WebGLFogContext | undefined): void {
+	public async warmup(context: WebGLFogContext | undefined): Promise<void> {
 		if (context) {
-			this._getProgramSlot(context.programCompiler).warmup();
+			await this._getProgramSlot(context.programCompiler).warmupAsync();
 		}
 	}
 
-	public execute(
+	public async execute(
 		request: PostProcessPassRequest<FogOptions>,
 		context: WebGLFogContext | undefined
-	): PostProcessPassResult {
+	): Promise<PostProcessPassResult> {
 		if (!context) {
 			return { ran: false };
 		}
 		return this._runFogPass(request, context);
 	}
 
-	private _runFogPass(
+	private async _runFogPass(
 		request: PostProcessPassRequest<FogOptions>,
 		context: WebGLFogContext
-	): PostProcessPassResult {
+	): Promise<PostProcessPassResult> {
 		if (
 			!context.postFramebuffer ||
 			!context.sceneColorTexture ||
@@ -408,9 +409,7 @@ export class WebGLFogImplementation
 			this._fogParams1
 		);
 		const gl = context.gl;
-		const fogProgram = this._getProgramSlot(
-			context.programCompiler
-		).tryGet();
+		const fogProgram = await this._getProgramSlot(context.programCompiler).tryGetAsync();
 		if (!fogProgram) {
 			return { ran: false };
 		}
@@ -453,14 +452,15 @@ export class WebGLFogImplementation
 
 	private _getProgramSlot(
 		compiler: WebGLProgramCompiler
-	): WebGLProgramSlot<WebGLFogProgram> {
+	): WebGLFullscreenProgramSlot<WebGLFogProgram> {
 		if (this._programCompiler !== compiler) {
 			this._programSlot?.destroy();
 			this._programCompiler = compiler;
-			this._programSlot = compiler.createSlot({
+			this._programSlot = compiler.createFullscreenSlot({
 				label: "WebGLFogProgram",
-				vertex: () => ShaderSource.get("webgl.part.presentVertex").source.code,
-				fragment: () => ShaderSource.get("webgl.part.fogFragment").source.code,
+				fragment: webglPostProcessFragment(
+					"fogFragment", () => import("../../shaders/webgl/postprocess/fogFragment.glsl?raw"),
+				),
 				reflect: (gl, program) => ({
 					program,
 					uniforms: {

@@ -1,10 +1,10 @@
+import { webglPartPresentFragmentShader } from "../../shaders/webgl/sources";
 import type { FrameContext } from "../../pipeline/types";
 import type { PostProcessColorDomain } from "../../postprocess/PostProcessPass";
 import {
 	warnIncompletePresentation,
 	type DisplayOutputState,
 } from "../../rendering/DisplayOutput";
-import { ShaderSource } from "../../shaders/ShaderSource";
 
 import type { WebGLFrameTargetManager } from "./WebGLFrameTargetManager";
 import type {
@@ -60,10 +60,9 @@ export class WebGLFullscreenRenderer implements WebGLProgramWarmupContributor {
 	constructor(host: WebGLFullscreenRendererHost) {
 		this._host = host;
 		this._vao = host.gl.createVertexArray();
-		this._presentProgram = host.programCompiler.createSlot({
+		this._presentProgram = host.programCompiler.createFullscreenSlot({
 			label: "WebGLPresentProgram",
-			vertex: () => ShaderSource.get("webgl.part.presentVertex").source.code,
-			fragment: () => ShaderSource.get("webgl.part.presentFragment").source.code,
+			fragment: webglPartPresentFragmentShader,
 			reflect: (gl, program) => ({
 				program,
 				uniforms: {

@@ -71,7 +71,7 @@ globalThis.GPUShaderStage = {
 	FRAGMENT: previousGPUShaderStage?.FRAGMENT ?? 2,
 	COMPUTE: previousGPUShaderStage?.COMPUTE ?? 4,
 };
-ShaderSource.resetConfiguration();
+ShaderSource.configure({});
 Logger.reset();
 
 function testWebGPUFrameServiceConstructionDoesNotCompilePipelines() {
@@ -1264,7 +1264,7 @@ async function run() {
 		testFeaturePipelineOwnersPreserveCleanupWarnings();
 		console.log("WebGPU bridge material pipelines tests passed");
 	} finally {
-		ShaderSource.resetConfiguration();
+		ShaderSource.configure({});
 		Logger.reset();
 		if (previousGPUShaderStage === undefined) {
 			delete globalThis.GPUShaderStage;

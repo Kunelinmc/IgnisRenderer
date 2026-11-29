@@ -1,4 +1,5 @@
 /// <reference types="@webgpu/types" />
+import { profileSources, WEBGPU_SHADER_MANIFEST } from "../../shaders/webgpu/sources";
 import type {
 	IRenderBackend,
 	BackendCapabilities,
@@ -82,7 +83,6 @@ import {
 	createShaderDirectiveProfileFromManifest,
 	prepareShaderDirectiveProfileBase,
 } from "../../shaders/ShaderManifest";
-import { WEBGPU_SHADER_MANIFEST } from "../../shaders/webgpu/sources";
 import {
 	MAX_AREA_LIGHTS,
 	MAX_DIRECTIONAL_LIGHTS,
@@ -472,17 +472,12 @@ export class WebGPUBackend implements IRenderBackend {
 		if (!adapter) {
 			throw new Error("No appropriate GPUAdapter found.");
 		}
-		const [profileBase] = await Promise.all([
-			this._shaderProfileBase ?
-				Promise.resolve(this._shaderProfileBase)
-			:	prepareShaderDirectiveProfileBase(
-					WEBGPU_SHADER_MANIFEST,
-					(key) => ShaderSource.load(key),
-				),
-			ShaderSource.prepare("webgpu.utility.mipmapBlit"),
-		]);
-		this._shaderProfileBase = profileBase;
+		const profileBase = this._shaderProfileBase ?? await prepareShaderDirectiveProfileBase(
+			WEBGPU_SHADER_MANIFEST,
+			(key) => ShaderSource.load(profileSources[key]),
+		);
 		this._assertLifecycleOperation(epoch, expectedState, "prepare WebGPU shaders");
+		this._shaderProfileBase = profileBase;
 
 		let requestedDevice: GPUDevice | null = null;
 		try {

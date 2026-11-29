@@ -74,11 +74,13 @@ export class WebGPUMipmapGenerator {
 			return false;
 		}
 
+		const generation = this._lifecycleGeneration;
 		const pipeline = await this._getPipeline(device, format);
+		if (!pipeline || this._lifecycleGeneration !== generation) return false;
 		const sampler = this._getSampler();
 		const views = this._getMipViews(texture, levelCount);
 		const bindGroupLayout = this._bindGroupLayout;
-		if (!pipeline || !sampler || !bindGroupLayout || views.length < levelCount) {
+		if (!sampler || !bindGroupLayout || views.length < levelCount) {
 			return false;
 		}
 
@@ -226,15 +228,17 @@ export class WebGPUMipmapGenerator {
 		if (this._shaderModulePromise) {
 			return this._shaderModulePromise;
 		}
-		const creationPromise = this._backend
-			.createShaderModule({
-				label: "WebGPUMipmapShader",
-				code: ShaderSource.getSync("webgpu.utility.mipmapBlit").source.code,
-				language: "wgsl",
-				stage: "unknown",
-				sourceKind: "unknown",
-			})
-			.then((module) => {
+		const creationPromise = ShaderSource.loadFile("./webgpu/utility/mipmapBlit.wgsl")
+			.then(async ({ source, sourceKind }) => {
+				if (this._lifecycleGeneration !== generation) return null;
+				const module = await this._backend.createShaderModule({
+					label: "WebGPUMipmapShader",
+					code: source.code,
+					sourceMap: source.sourceMap,
+					language: "wgsl",
+					stage: "unknown",
+					sourceKind,
+				});
 				if (this._lifecycleGeneration !== generation) {
 					module?.destroy();
 					return null;

@@ -1,4 +1,11 @@
 import assert from "node:assert/strict";
+
+import {
+	webgpuClusteredLightingCullShader,
+	webgpuSceneShader,
+} from "../../../src/shaders/webgpu/sources.ts";
+import fragmentPbr from "../../../src/shaders/webgpu/scene/fragmentPbr.wgsl?raw";
+import fragmentPhong from "../../../src/shaders/webgpu/scene/fragmentPhong.wgsl?raw";
 import { Logger } from "../../../src/foundation/Logger.ts";
 import {
 	DEFAULT_CLUSTERED_LIGHTING_OPTIONS,
@@ -739,7 +746,7 @@ function testClusterHeaderFlagPack() {
 
 async function testClusteredCullShaderUsesActiveCountAndTiling() {
 	const shader = (await ShaderSource.load(
-		"webgpu.clusteredLightingCull"
+		webgpuClusteredLightingCullShader
 	)).source.code;
 	assert.ok(shader.includes("lightCount: u32"));
 	assert.ok(shader.includes("maxLightsPerCluster: u32"));
@@ -768,31 +775,25 @@ async function testClusteredCullShaderUsesActiveCountAndTiling() {
 }
 
 async function testClusteredShadingUsesActiveLightCountGuards() {
-	const scene = (await ShaderSource.load("webgpu.scene")).source.code;
+	const scene = (await ShaderSource.load(webgpuSceneShader)).source.code;
 	assert.ok(scene.includes("fn activeClusteredLightCount() -> u32"));
 	assert.ok(scene.includes(
 		"return min(clusterGrid.lightCount, arrayLength(&clusterPositionRanges.values));"
 	));
 	assert.ok(!scene.includes("clusterLights.lights"));
 
-	for (const part of ["fragmentPbr", "fragmentPhong"]) {
-		const source = (
-			await ShaderSource.load(`webgpu.scene.part.${part}`)
-		).source.code;
+	for (const source of [fragmentPbr, fragmentPhong]) {
 		assert.ok(source.includes("let clusterLightCount = activeClusteredLightCount();"));
 	}
-	const pointPart = (
-		await ShaderSource.load("webgpu.scene.part.fragmentPbr")
-	).source.code;
-	assert.equal(countOccurrences(pointPart, "getClusterHeaderForFragment("), 1);
+	assert.equal(countOccurrences(fragmentPbr, "getClusterHeaderForFragment("), 1);
 	assert.equal(
-		countOccurrences(pointPart, "clusterIndices.indices[clusterHeader.offset"),
+		countOccurrences(fragmentPbr, "clusterIndices.indices[clusterHeader.offset"),
 		1
 	);
-	assert.ok(pointPart.includes("evaluateClusteredDirectLightSample"));
-	assert.ok(pointPart.includes("clusterRef.lightType == CLUSTER_LIGHT_TYPE_AREA"));
-	assert.ok(pointPart.includes("clusterRef.lightType == CLUSTER_LIGHT_TYPE_SPOT"));
-	assert.equal(countOccurrences(pointPart, "if (!isClusteredLightingEnabled())"), 2);
+	assert.ok(fragmentPbr.includes("evaluateClusteredDirectLightSample"));
+	assert.ok(fragmentPbr.includes("clusterRef.lightType == CLUSTER_LIGHT_TYPE_AREA"));
+	assert.ok(fragmentPbr.includes("clusterRef.lightType == CLUSTER_LIGHT_TYPE_SPOT"));
+	assert.equal(countOccurrences(fragmentPbr, "if (!isClusteredLightingEnabled())"), 2);
 	assert.equal(countOccurrences(scene, "getClusterHeaderForFragment("), 3);
 	assert.equal(countOccurrences(scene, "clusterIndices.indices[clusterHeader.offset"), 2);
 }
