@@ -160,6 +160,9 @@ required references. Read them before changing related behavior:
 
 - Maintain separation between definition layers, such as interfaces and types,
   and logic layers, such as systems and simulation stages.
+- Before adding a function or other definition, check for a suitable existing
+  definition and reuse it when appropriate. If a new definition is needed,
+  place it in the module or subsystem that owns the responsibility.
 - Do not mix backend-specific resource ownership into backend-agnostic public
   contracts.
 - Do not bind stateless, host-independent operations to runtime owners. Prefer
