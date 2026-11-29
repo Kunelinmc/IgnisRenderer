@@ -40,20 +40,9 @@ const sun = new DirectionalLight({
 });
 scene.add(sun);
 
-const shadowMap = scene.shadows.createCascaded({
+const shadowMap = scene.shadows.createSingle({
 	size: 2048,
-	lambda: 0.65,
-	maxDistance: 100,
-	blendRatio: 0.1,
-	stabilize: true,
-	sampling: {
-		filterMode: "pcf",
-		pcfRadius: 1,
-		radius: 0,
-		samples: 1,
-		searchSamples: 1,
-		strength: 1,
-	},
+	sampling: { quality: "low" },
 });
 scene.shadows.bind(sun, shadowMap);
 
@@ -305,7 +294,6 @@ function frameCameraToScene(): void {
 	camera.near = Math.max(radius / 1000, 0.001);
 	camera.far = Math.max(radius * 100, 100);
 	camera.updatePosition();
-	shadowMap.maxDistance = Math.max(radius * 20, 20);
 }
 
 function configureAnimations(root: Node, loader: GLTFLoader): AnimationMixer | null {
