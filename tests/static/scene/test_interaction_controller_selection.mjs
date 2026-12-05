@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { Skeleton } from "../../../src/animation/Skeleton.ts";
 import { Camera } from "../../../src/cameras/Camera.ts";
 import { Scene } from "../../../src/core/Scene.ts";
 import { MeshFactory } from "../../../src/meshes/MeshFactory.ts";
 import { PBRMaterial } from "../../../src/materials/PBRMaterial.ts";
 import { InteractionController } from "../../../src/interaction/InteractionController.ts";
+import { PreparedSceneBuilder } from "../../../src/pipeline/PreparedSceneBuilder.ts";
 
 function createScene() {
 	const scene = new Scene();
@@ -191,7 +193,63 @@ function runPhysicsSceneBoundaryTest() {
 	);
 }
 
+function runSharedSpatialIndexTest(mode) {
+	const { scene, camera } = createScene();
+	scene.setSpatialIndexMode(mode);
+	const material = new PBRMaterial();
+	const shown = scene.add(MeshFactory.createBox({ x: 0, y: 0, z: -5 }, 1, 1, 1, material));
+	const hidden = scene.add(MeshFactory.createBox({ x: 0, y: 0, z: -3 }, 1, 1, 1, material));
+	const animated = scene.add(MeshFactory.createBox({ x: 100, y: 0, z: -5 }, 1, 1, 1, material));
+	hidden.visible = false;
+	animated.skeleton = new Skeleton({ joints: [], inverseBindMatrices: [] });
+	sync(scene, camera);
+
+	const controller = new InteractionController();
+	controller.interactables.set(shown, {});
+	controller.interactables.set(hidden, { priority: 10 });
+	controller.attach(scene, camera, null);
+	const pick = () => controller.updatePointer(pointer("move", 99.5, 99.5)).hoveredNode;
+	const build = () => PreparedSceneBuilder.build({ scene, camera, hasActiveAnimations: false });
+	const packetIds = (frame) => new Set(frame.opaquePackets.map(
+		({ submission }) => submission.source.instanceId,
+	));
+
+	assert.equal(pick(), shown);
+	const spatial = scene.spatial;
+	assert.equal(spatial.size, 3);
+	const originalRebuild = spatial.rebuild;
+	let rebuilds = 0;
+	spatial.rebuild = function (...args) {
+		rebuilds++;
+		return originalRebuild.apply(this, args);
+	};
+
+	try {
+		for (const visible of [false, true, false]) {
+			hidden.visible = visible;
+			const expectedIds = new Set([shown.id, animated.id]);
+			if (visible) expectedIds.add(hidden.id);
+			const frame = build();
+			assert.deepEqual(packetIds(frame), expectedIds);
+			assert.equal(spatial.size, 3);
+			assert.equal(pick(), visible ? hidden : shown);
+			assert.equal(spatial.size, 3);
+			assert.deepEqual(
+				packetIds(PreparedSceneBuilder.buildView(frame, camera, { visibilityScene: scene })),
+				expectedIds,
+			);
+		}
+		assert.equal(scene.spatial, spatial);
+		assert.equal(rebuilds, 0, "Picking and render preparation must keep the same BVH members");
+		assert.equal(spatial.size, 3);
+	} finally {
+		spatial.rebuild = originalRebuild;
+	}
+}
+
 runDefaultAndCallbackTests();
+runSharedSpatialIndexTest("bvh");
+runSharedSpatialIndexTest("hybrid");
 runPriorityTest();
 runMultipleSelectionTest();
 runPhysicsSceneBoundaryTest();

@@ -57,7 +57,9 @@ the six cubemap views.
 `Node` and related scene objects are application-facing and remain the
 authoritative rendering state. Scene-native typed indexes provide meshes,
 lights, cameras, decals, and particle systems to preparation stages without an
-ECS dependency.
+ECS dependency. Render preparation and interaction picking share the scene's
+spatial index. Each query applies the visibility rules of its caller while
+scene membership remains shared.
 
 Applications that need entity/component queries explicitly construct
 `experimentalECS.ECSWorld` with a `Scene`. The world creates an initial

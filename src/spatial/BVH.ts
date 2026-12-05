@@ -93,8 +93,7 @@ export class BVH implements SpatialIndex3D {
 	private readonly _rebuildDirtyRatio: number;
 	private readonly _rebuildSurfaceAreaInflation: number;
 	private _entries: SpatialBuildEntry[];
-	private _meshInstances: MeshInstance[];
-	private _meshInstanceSet: Set<MeshInstance>;
+	private _meshInstances: Set<MeshInstance>;
 	private _leafLocatorByMeshInstance: Map<MeshInstance, SpatialLeafLocator>;
 	private _structureDirty: boolean;
 	private _boundsDirtyMeshInstances: Set<MeshInstance>;
@@ -124,8 +123,7 @@ export class BVH implements SpatialIndex3D {
 		this._rebuildSurfaceAreaInflation =
 			resolvedOptions.rebuildSurfaceAreaInflation;
 		this._entries = [];
-		this._meshInstances = [];
-		this._meshInstanceSet = new Set();
+		this._meshInstances = new Set();
 		this._leafLocatorByMeshInstance = new Map();
 		this._structureDirty = false;
 		this._boundsDirtyMeshInstances = new Set();
@@ -138,7 +136,7 @@ export class BVH implements SpatialIndex3D {
 	}
 
 	public get size(): number {
-		return this._meshInstances.length;
+		return this._meshInstances.size;
 	}
 
 	public get dirty(): boolean {
@@ -149,8 +147,7 @@ export class BVH implements SpatialIndex3D {
 	 * Replaces tracked mesh instances and marks BVH for lazy rebuild.
 	 */
 	public setMeshInstances(meshInstances: MeshInstance[]): void {
-		this._meshInstanceSet = new Set(meshInstances);
-		this._meshInstances = Array.from(this._meshInstanceSet);
+		this._meshInstances = new Set(meshInstances);
 		this._structureDirty = true;
 		this._boundsDirtyMeshInstances.clear();
 	}
@@ -165,7 +162,7 @@ export class BVH implements SpatialIndex3D {
 			}
 			return;
 		}
-		if (this._meshInstanceSet.has(meshInstance)) {
+		if (this._meshInstances.has(meshInstance)) {
 			this._boundsDirtyMeshInstances.add(meshInstance);
 		}
 	}
@@ -174,9 +171,8 @@ export class BVH implements SpatialIndex3D {
 	 * Adds a mesh instance, or refreshes a tracked one.
 	 */
 	public upsert(meshInstance: MeshInstance): void {
-		if (!this._meshInstanceSet.has(meshInstance)) {
-			this._meshInstanceSet.add(meshInstance);
-			this._meshInstances.push(meshInstance);
+		if (!this._meshInstances.has(meshInstance)) {
+			this._meshInstances.add(meshInstance);
 			this._structureDirty = true;
 			return;
 		}
@@ -187,12 +183,8 @@ export class BVH implements SpatialIndex3D {
 	 * Removes a mesh instance from BVH tracking.
 	 */
 	public remove(meshInstance: MeshInstance): boolean {
-		if (!this._meshInstanceSet.delete(meshInstance)) {
+		if (!this._meshInstances.delete(meshInstance)) {
 			return false;
-		}
-		const index = this._meshInstances.indexOf(meshInstance);
-		if (index >= 0) {
-			this._meshInstances.splice(index, 1);
 		}
 		this._boundsDirtyMeshInstances.delete(meshInstance);
 		this._structureDirty = true;
@@ -206,11 +198,10 @@ export class BVH implements SpatialIndex3D {
 		this._fullRebuildCount++;
 		this._lastRefitNodeCount = 0;
 		if (meshInstances) {
-			this._meshInstanceSet = new Set(meshInstances);
-			this._meshInstances = Array.from(this._meshInstanceSet);
+			this._meshInstances = new Set(meshInstances);
 		}
 
-		const count = this._meshInstances.length;
+		const count = this._meshInstances.size;
 		if (count === 0) {
 			this._entries.length = 0;
 			this._leafLocatorByMeshInstance.clear();
@@ -223,10 +214,10 @@ export class BVH implements SpatialIndex3D {
 		}
 
 		this._entries = new Array<SpatialBuildEntry>(count);
-		for (let index = 0; index < count; index++) {
-			const meshInstance = this._meshInstances[index];
+		let index = 0;
+		for (const meshInstance of this._meshInstances) {
 			const bounds = meshInstance.getOwnWorldBoundingBox();
-			this._entries[index] = createBuildEntry(meshInstance, bounds);
+			this._entries[index++] = createBuildEntry(meshInstance, bounds);
 		}
 
 		this._leafLocatorByMeshInstance.clear();

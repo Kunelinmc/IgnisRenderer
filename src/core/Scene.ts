@@ -65,15 +65,11 @@ export class Scene {
 	private _dirtyReasonMask = 0;
 	private _reparentingNodes = new WeakSet<Node>();
 	private _meshInstancesCache: MeshInstance[] = [];
-	private _meshInstancesCacheDirty = true;
 	private _decalsCache: Decal[] = [];
-	private _decalsCacheDirty = true;
 	private _lightsCache: SceneLight[] = [];
-	private _lightsCacheDirty = true;
 	private _camerasCache: Camera[] = [];
-	private _camerasCacheDirty = true;
 	private _particleSystemsCache: ParticleSystem[] = [];
-	private _particleSystemsCacheDirty = true;
+	private _typedCachesDirty = true;
 	private _boundsDirty = true;
 	private _boundsCache: BoundingSphere = {
 		center: { x: 0, y: 0, z: 0 },
@@ -167,52 +163,27 @@ export class Scene {
 	}
 
 	public getMeshInstances(): MeshInstance[] {
-		if (this._meshInstancesCacheDirty) {
-			this._meshInstancesCache = this._collectByType(
-				(node): node is MeshInstance => node instanceof MeshInstance,
-			);
-			this._meshInstancesCacheDirty = false;
-		}
+		this._ensureTypedCachesFresh();
 		return this._meshInstancesCache;
 	}
 
 	public getDecals(): Decal[] {
-		if (this._decalsCacheDirty) {
-			this._decalsCache = this._collectByType(
-				(node): node is Decal => node instanceof Decal
-			);
-			this._decalsCacheDirty = false;
-		}
+		this._ensureTypedCachesFresh();
 		return this._decalsCache;
 	}
 
 	public getLights(): SceneLight[] {
-		if (this._lightsCacheDirty) {
-			this._lightsCache = this._collectByType(
-				(node): node is SceneLight => node instanceof Light,
-			);
-			this._lightsCacheDirty = false;
-		}
+		this._ensureTypedCachesFresh();
 		return this._lightsCache;
 	}
 
 	public getCameras(): Camera[] {
-		if (this._camerasCacheDirty) {
-			this._camerasCache = this._collectByType(
-				(node): node is Camera => node instanceof Camera,
-			);
-			this._camerasCacheDirty = false;
-		}
+		this._ensureTypedCachesFresh();
 		return this._camerasCache;
 	}
 
 	public getParticleSystems(): ParticleSystem[] {
-		if (this._particleSystemsCacheDirty) {
-			this._particleSystemsCache = this._collectByType(
-				(node): node is ParticleSystem => node instanceof ParticleSystem,
-			);
-			this._particleSystemsCacheDirty = false;
-		}
+		this._ensureTypedCachesFresh();
 		return this._particleSystemsCache;
 	}
 
@@ -237,7 +208,15 @@ export class Scene {
 		this.invalidate("unknown");
 	}
 
-	public rebuildSpatialIndex(meshInstances: MeshInstance[]): SpatialIndex3D {
+	/**
+	 * Synchronizes the shared spatial index with the supplied meshes.
+	 *
+	 * @param meshInstances - Index members. Defaults to all scene mesh instances.
+	 * @returns The scene's spatial index with pending updates resolved by queries.
+	 */
+	public rebuildSpatialIndex(
+		meshInstances: MeshInstance[] = this.getMeshInstances()
+	): SpatialIndex3D {
 		if (!this.spatial) {
 			const spatial = this._createSpatialIndex(meshInstances);
 			this.spatial = spatial;
@@ -551,22 +530,36 @@ export class Scene {
 		}
 	}
 
-	private _collectByType<T extends Node>(predicate: (node: Node) => node is T): T[] {
-		const result: T[] = [];
+	private _ensureTypedCachesFresh(): void {
+		if (!this._typedCachesDirty) return;
+		const meshInstances: MeshInstance[] = [];
+		const decals: Decal[] = [];
+		const lights: SceneLight[] = [];
+		const cameras: Camera[] = [];
+		const particleSystems: ParticleSystem[] = [];
 		this.traverse((node) => {
-			if (predicate(node)) {
-				result.push(node);
+			if (node instanceof MeshInstance) {
+				meshInstances.push(node);
+			} else if (node instanceof Light) {
+				lights.push(node as SceneLight);
+			} else if (node instanceof Decal) {
+				decals.push(node);
+			} else if (node instanceof Camera) {
+				cameras.push(node);
+			} else if (node instanceof ParticleSystem) {
+				particleSystems.push(node);
 			}
 		});
-		return result;
+		this._meshInstancesCache = meshInstances;
+		this._decalsCache = decals;
+		this._lightsCache = lights;
+		this._camerasCache = cameras;
+		this._particleSystemsCache = particleSystems;
+		this._typedCachesDirty = false;
 	}
 
 	private _markTypedCachesDirty(): void {
-		this._meshInstancesCacheDirty = true;
-		this._decalsCacheDirty = true;
-		this._lightsCacheDirty = true;
-		this._camerasCacheDirty = true;
-		this._particleSystemsCacheDirty = true;
+		this._typedCachesDirty = true;
 	}
 
 	private _setSceneRecursive(node: Node, scene: Scene | null): void {

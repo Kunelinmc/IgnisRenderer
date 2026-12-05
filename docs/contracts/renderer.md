@@ -532,8 +532,9 @@ This document defines the lifecycle, scheduling, warmup, incremental rendering, 
   another camera.
 - Opaque packet ordering must group compatible pipeline keys, material
   identities, and geometry resource identities before comparing view depth.
-  The comparison must remain consistent across groups; display names and
-  instance identifiers must not interleave compatible geometry groups.
+  Distinct pipeline keys must use `String.prototype.localeCompare`, with
+  code-unit ordering for keys that compare equal. Display names and instance
+  identifiers must not interleave compatible geometry groups.
   Packets within one group must remain front-to-back. Transparent packets
   must retain back-to-front depth ordering.
 - Packet caches must be bounded and must not evict entries used by the active

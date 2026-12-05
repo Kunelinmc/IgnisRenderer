@@ -62,9 +62,17 @@ selection behavior.
 - `Scene.spatialIndexMode` must accept only `"bvh"` or `"hybrid"`.
 - `Scene.setSpatialIndexMode(mode)` must reset the current spatial index and
   must rebuild lazily on the next frustum/ray query.
-- `Scene.rebuildSpatialIndex(meshInstances)` must preserve incremental behavior:
-  structural changes must call `upsert`/`remove`, and transform or dynamic-state
+- `Scene.rebuildSpatialIndex(meshInstances?)` must synchronize the supplied
+  members and default to `Scene.getMeshInstances()` when no list is supplied.
+  Structural changes must call `upsert`/`remove`. Transform or dynamic-state
   changes must call `markDirty`.
+- Renderer frustum culling and interaction ray picking must synchronize the
+  shared scene index with the full scene mesh membership, including hidden,
+  skinned, and morphed instances. Both queries must exclude hidden mesh
+  instances by default. A visibility change alone must preserve index
+  membership. Render preparation must still consider visible skinned and
+  morphed meshes for packet admission when the frustum query misses their
+  undeformed bounds.
 - Spatial index constructors, `setMeshInstances`, and `rebuild` must treat
   repeated references to the same `MeshInstance` as one member, preserving its
   first occurrence in the input. Membership must use object identity rather
@@ -139,6 +147,9 @@ selection behavior.
   when the updated AABB remains inside the current loose node, including when
   its center crosses a tight child boundary. Queries must still find the part
   of an object's AABB outside its node's tight bounds.
+- `BVH.remove(meshInstance)` must preserve the insertion order of surviving
+  members used to build the tree. Reinserting a removed member must append it
+  after the current members.
 - `BVH.markDirty(meshInstance)` should refit only the affected leaf and changed
   ancestor path when the dirty ratio remains below the rebuild threshold.
 - `BVHOptions.rebuildSurfaceAreaInflation` must compare a tree-wide

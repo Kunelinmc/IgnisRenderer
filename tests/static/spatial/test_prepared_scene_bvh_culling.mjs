@@ -74,7 +74,6 @@ function run() {
 		frame = PreparedSceneBuilder.build({
 			scene,
 			camera,
-			shadowMaps: new Map(),
 			hasActiveAnimations: false,
 		});
 	} finally {
@@ -100,6 +99,49 @@ function run() {
 		"camera-independent shadow work must not carry view sort depth",
 	);
 	assert.ok(scene.spatial);
+
+	// Toggling visibility should not evict meshes from scene.spatial or trigger a full BVH rebuild.
+	const spatial = scene.spatial;
+	let rebuildCalls = 0;
+	const originalRebuild = spatial.rebuild.bind(spatial);
+	spatial.rebuild = (...args) => {
+		rebuildCalls++;
+		return originalRebuild(...args);
+	};
+	try {
+		visibleMesh.visible = false;
+		const hiddenFrame = PreparedSceneBuilder.build({
+			scene,
+			camera,
+			hasActiveAnimations: false,
+		});
+		assert.equal(hiddenFrame.opaquePackets.length, 0);
+		assert.equal(
+			rebuildCalls,
+			0,
+			"Hiding a mesh instance must not trigger a full BVH rebuild",
+		);
+
+		visibleMesh.visible = true;
+		const restoredFrame = PreparedSceneBuilder.build({
+			scene,
+			camera,
+			hasActiveAnimations: false,
+		});
+		assert.equal(restoredFrame.opaquePackets.length, 1);
+		assert.equal(
+			restoredFrame.opaquePackets[0].submission.source.instanceId,
+			visibleMesh.id,
+		);
+		assert.equal(
+			rebuildCalls,
+			0,
+			"Showing a mesh instance must not trigger a full BVH rebuild",
+		);
+	} finally {
+		spatial.rebuild = originalRebuild;
+	}
+
 	console.log("Prepared scene BVH culling tests passed");
 }
 

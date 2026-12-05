@@ -408,27 +408,27 @@ export class PreparedSceneBuilder {
 	 * the camera-local view.
 	 * @returns A prepared scene sharing source scene metadata but with packets
 	 * built for `camera`.
-	 * @sideEffects None. The source prepared scene is not mutated.
+	 * @sideEffects Synchronizes the spatial index when a visibility scene is supplied.
 	 */
 	public static buildView(
 		source: PreparedScene,
 		camera: Camera,
 		options: PreparedSceneViewBuildOptions = {}
 	): PreparedScene {
-		const renderableMeshInstances = source.meshInstances.filter(
-			(meshInstance) => meshInstance.visible !== false
-		);
 		const cameraVisibleMeshInstances = this._resolveVisibleMeshInstances(
-			renderableMeshInstances,
+			source.meshInstances,
 			camera,
 			options.visibilityScene ?? null
 		);
 		const opaquePackets: DrawPacket[] = [];
 		const transparentPackets: DrawPacket[] = [];
 		const reflectivePackets: DrawPacket[] = [];
-		const visibleIds = new Set(
-			Array.from(cameraVisibleMeshInstances, (meshInstance) => meshInstance.id),
-		);
+		const visibleIds = new Set<string>();
+		for (const meshInstance of source.meshInstances) {
+			if (meshInstance.visible !== false && cameraVisibleMeshInstances.has(meshInstance)) {
+				visibleIds.add(meshInstance.id);
+			}
+		}
 		for (const submission of source.submissions) {
 			if (
 				submission.source.kind === "mesh-instance" &&
@@ -472,7 +472,7 @@ export class PreparedSceneBuilder {
 			(meshInstance) => meshInstance.visible !== false
 		);
 		const cameraVisibleMeshInstances = this._resolveVisibleMeshInstances(
-			renderableMeshInstances,
+			meshInstances,
 			source.camera,
 			source.scene
 		);
@@ -505,50 +505,34 @@ export class PreparedSceneBuilder {
 	}
 
 	private static _resolveVisibleMeshInstances(
-		renderableMeshInstances: MeshInstance[],
+		meshInstances: readonly MeshInstance[],
 		camera: Camera,
 		scene: Scene | null
 	): Set<MeshInstance> {
-		const bypassFrustumMeshInstances: MeshInstance[] = [];
-		const frustumCulledMeshInstances: MeshInstance[] = [];
-
-		for (const meshInstance of renderableMeshInstances) {
-			if (isAnimationDrivenMeshInstance(meshInstance)) {
-				bypassFrustumMeshInstances.push(meshInstance);
-			} else {
-				frustumCulledMeshInstances.push(meshInstance);
+		const frustum = camera.frustum;
+		const spatial = scene?.rebuildSpatialIndex();
+		const cameraVisibleMeshInstances = new Set(spatial?.queryFrustumInto(frustum, []));
+		const sphere = scene ? null : { center: { x: 0, y: 0, z: 0 }, radius: 0 };
+		for (const meshInstance of meshInstances) {
+			if (meshInstance.visible === false || cameraVisibleMeshInstances.has(meshInstance)) {
+				continue;
 			}
-		}
-
-		const frustumVisibleMeshInstances =
-			scene ?
-				scene.queryMeshInstancesInFrustum(camera, frustumCulledMeshInstances)
-			:	this._filterMeshInstancesInFrustum(camera, frustumCulledMeshInstances);
-		const cameraVisibleMeshInstances = new Set<MeshInstance>(
-			frustumVisibleMeshInstances
-		);
-		for (const meshInstance of bypassFrustumMeshInstances) {
-			cameraVisibleMeshInstances.add(meshInstance);
+			// Deformation can place geometry outside the mesh's indexed, undeformed bounds.
+			if (isAnimationDrivenMeshInstance(meshInstance)) {
+				cameraVisibleMeshInstances.add(meshInstance);
+			} else if (sphere) {
+				meshInstance.getWorldBoundingSphere(sphere);
+				if (frustum.intersectsSphere(sphere.center, sphere.radius)) {
+					cameraVisibleMeshInstances.add(meshInstance);
+				}
+			} else if (meshInstance.scene !== scene) {
+				const { min, max } = meshInstance.getOwnWorldBoundingBox();
+				if (frustum.intersectsAABB(min, max)) {
+					cameraVisibleMeshInstances.add(meshInstance);
+				}
+			}
 		}
 		return cameraVisibleMeshInstances;
-	}
-
-	private static _filterMeshInstancesInFrustum(
-		camera: Camera,
-		meshInstances: MeshInstance[]
-	): MeshInstance[] {
-		const result: MeshInstance[] = [];
-		const bounds = {
-			center: { x: 0, y: 0, z: 0 },
-			radius: 0,
-		};
-		for (const meshInstance of meshInstances) {
-			meshInstance.getWorldBoundingSphere(bounds);
-			if (camera.frustum.intersectsSphere(bounds.center, bounds.radius)) {
-				result.push(meshInstance);
-			}
-		}
-		return result;
 	}
 
 	private static _buildFromMeshInstances(input: {
@@ -678,11 +662,14 @@ export class PreparedSceneBuilder {
 		);
 		if (occlusion?.culledPacketIds.length) {
 			const culled = new Set(occlusion.culledPacketIds);
-			for (let index = opaquePackets.length - 1; index >= 0; index--) {
-				if (culled.has(opaquePackets[index].submission.id)) {
-					opaquePackets.splice(index, 1);
+			let writeIndex = 0;
+			for (let readIndex = 0; readIndex < opaquePackets.length; readIndex++) {
+				const packet = opaquePackets[readIndex];
+				if (!culled.has(packet.submission.id)) {
+					opaquePackets[writeIndex++] = packet;
 				}
 			}
+			opaquePackets.length = writeIndex;
 		}
 
 		opaquePackets.sort(compareOpaquePackets);
@@ -877,12 +864,19 @@ export class PreparedSceneBuilder {
 		decals: readonly Decal[],
 		opaquePackets: DrawPacket[]
 	): DecalPacket[] {
+		if (decals.length === 0 || opaquePackets.length === 0) {
+			return [];
+		}
+		let opaqueReceiverLayerMask = 0;
+		for (let i = 0; i < opaquePackets.length; i++) {
+			opaqueReceiverLayerMask |= opaquePackets[i].submission.instance.renderLayers;
+		}
 		const packets: DecalPacket[] = [];
 		let sceneOrder = 0;
 		for (const decal of decals) {
 			const packet = this._createDecalPacket(
 				decal,
-				opaquePackets,
+				opaqueReceiverLayerMask,
 				sceneOrder
 			);
 			sceneOrder++;
@@ -896,7 +890,7 @@ export class PreparedSceneBuilder {
 
 	private static _createDecalPacket(
 		decal: Decal,
-		opaquePackets: DrawPacket[],
+		opaqueReceiverLayerMask: number,
 		sceneOrder: number
 	): DecalPacket | null {
 		if (decal.visible === false || decal.opacity <= 0) {
@@ -910,11 +904,7 @@ export class PreparedSceneBuilder {
 		if (receiverLayerMask === 0) {
 			return null;
 		}
-		const hasReceiver = opaquePackets.some(
-			(packet) =>
-				(packet.submission.instance.renderLayers & receiverLayerMask) !== 0
-		);
-		if (!hasReceiver) {
+		if ((opaqueReceiverLayerMask & receiverLayerMask) === 0) {
 			return null;
 		}
 		const inverseWorldMatrix = Matrix4.inverse(decal.worldMatrix);

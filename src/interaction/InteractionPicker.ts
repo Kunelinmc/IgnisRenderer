@@ -168,12 +168,7 @@ export class InteractionPicker {
 		intent: InteractionPickIntent
 	): InteractionHitResult | null {
 		if (!this._scene) return null;
-		const meshInstances = this._scene
-			.getMeshInstances()
-			.filter((meshInstance) => meshInstance.visible !== false);
-		if (meshInstances.length === 0) return null;
-
-		const spatial = this._scene.rebuildSpatialIndex(meshInstances);
+		const spatial = this._scene.rebuildSpatialIndex();
 		const candidates = spatial.queryRayDetailedInto(
 			origin,
 			direction,

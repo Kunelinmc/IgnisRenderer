@@ -1582,6 +1582,25 @@ function testOpaqueSortKeepsCompatibleGroupsContiguous() {
 	}
 }
 
+function testOpaquePipelineOrderForCoplanarMeshes() {
+	const { scene, camera, instances, source } = createSubmissionReuseFixture(2);
+	const [first, second] = instances;
+	first.mesh.primitives[0].material.type = "Zeta";
+	second.mesh.primitives[0].material.type = "alpha";
+
+	const frame = PreparedSceneBuilder.build(source);
+	const view = PreparedSceneBuilder.buildView(frame, camera, { visibilityScene: scene });
+	for (const prepared of [frame, view]) {
+		const packets = prepared.opaquePackets;
+		assert.equal(packets[0].sortDepth, packets[1].sortDepth);
+		assert.deepEqual(
+			packets.map(({ submission }) => submission.source.instanceId),
+			[second.id, first.id],
+			"Coplanar draws from distinct pipelines must retain their established order",
+		);
+	}
+}
+
 function testOpaqueMaterialOrderIgnoresNamesAndInitialCameraVisibility() {
 	const { scene, camera, instances, source } = createSubmissionReuseFixture();
 	const materials = instances.map((instance) => instance.mesh.primitives[0].material);
@@ -1615,6 +1634,7 @@ function run() {
 	testMergedExecutionCoverageIncludesExpandedTiles();
 	testOpaqueMaterialOrderIgnoresNamesAndInitialCameraVisibility();
 	testOpaqueSortKeepsCompatibleGroupsContiguous();
+	testOpaquePipelineOrderForCoplanarMeshes();
 	testDisabledIncrementalRebasesBeforePartialUpdates();
 	testDecalOnlyMemoDoesNotMixOtherDecals();
 	testRepeatedValidationDiscardsEarlierSuccesses();

@@ -128,6 +128,27 @@ function testEarlyExitMaxResults() {
 	);
 }
 
+function testRemovalPreservesLimitedQueryOrder() {
+	const camera = createCamera();
+	const mesh = createTriangleMesh(new Material());
+	const first = createMeshInstance(mesh, 0, 0, -2);
+	const second = createMeshInstance(mesh, 0, 0, -2);
+	const last = createMeshInstance(mesh, 0, 0, -2);
+	const bvh = new BVH([first, second, last], 4);
+	const bounds = {
+		min: { x: -2, y: -2, z: -4 },
+		max: { x: 2, y: 2, z: 0 },
+	};
+	const options = { maxResults: 1 };
+
+	assert.equal(bvh.remove(first), true);
+	assert.deepEqual(bvh.queryBounds(bounds, options), [second]);
+	assert.deepEqual(bvh.queryFrustum(camera.frustum, options), [second]);
+
+	bvh.upsert(first);
+	assert.deepEqual(bvh.queryBounds(bounds), [second, last, first]);
+}
+
 function testIntoQueriesReuseOutputArrays() {
 	const camera = createCamera();
 	const mesh = createTriangleMesh(new Material({ name: "IntoQueries" }));
@@ -240,6 +261,7 @@ function run() {
 	testVisibilityFiltering();
 	testDynamicUpdates();
 	testEarlyExitMaxResults();
+	testRemovalPreservesLimitedQueryOrder();
 	testIntoQueriesReuseOutputArrays();
 	testDegenerateSplitDoesNotBreak();
 	testSAHBuildStrategyMatchesMedianResults();
