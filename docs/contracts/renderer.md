@@ -446,17 +446,9 @@ This document defines the lifecycle, scheduling, warmup, incremental rendering, 
 
 ### Incremental rendering
 
-- Each `Renderer` must own an independent incremental registry. Runtime pass
-  registration, ordering, and dirty-reason descriptors
-  must not mutate another renderer's registry. The standalone default registry
-  may seed a new runtime, but later mutations must not change that runtime.
-- Renderer-local dirty reasons must retain their local meaning when scheduling
-  a frame. Scene-originated reasons must be resolved by reason identity rather
-  than assuming that independently allocated custom reason bits are equal.
 - Built-in dirty reasons must occupy bits `0` through `14`, with `decal`,
-  `probe-capture`, and `render-target` at bits `12`, `13`, and `14`. Custom
-  reasons must allocate bits `15` through `30` without reusing unregistered bits;
-  registration must reject after those sixteen slots have been allocated.
+  `probe-capture`, and `render-target` at bits `12`, `13`, and `14`. Unknown
+  dirty reasons must fall back to `unknown` (`1 << 0`).
 - A failed frame must remain eligible for retry. Consumed requests and backend
   invalidations must not be lost, including requests received during the failed
   attempt. Preparation history from that attempt must be invalidated, and the
@@ -468,17 +460,13 @@ This document defines the lifecycle, scheduling, warmup, incremental rendering, 
 - `postfx` must be the only built-in post-process dirty reason, and
   `RENDER_DIRTY_GROUP.postfx` must contain only its mask. Removed graded reason
   names must have no compatibility aliases and must follow unknown-reason
-  fallback when not explicitly registered as custom reasons.
-- Standalone `IncrementalFramePlanner` calls must force full-frame coverage for
-  `postfx` and custom dirty reasons in the `postfx` group without requesting a
-  temporal-history reset solely for that group.
-  `Renderer` must reset temporal history when constructing the complete replay
-  frame context.
-- Incremental plans, frame contexts, and statistics must expose only the
-  frame-stage `firstPass`; they must not carry a post-process-specific start
-  pass. The `postfx` group must resolve to the `main-opaque` frame-stage
-  candidate when no explicit dirty-reason `firstPass` overrides it, regardless
-  of enabled effects.
+  fallback.
+- `FrameCoordinator` must resolve the incremental frame context from the
+  accumulated reasons, prepared scene coverage, and enabled effects.
+  The frame context and statistics must expose only the frame-stage `firstPass`.
+  Full-frame replay must clear `firstPass`. On a partial frame, any mask
+  containing `physics` must select `particle-sim`. Other nonzero masks must
+  select `main-opaque`. With no explicit reason, `firstPass` must be `null`.
 - When post-processing is supported and at least one logical pass is enabled,
   frame coordination must force full scene coverage and clear the incremental
   start stage. This coverage promotion alone must not reset temporal history;
@@ -594,8 +582,8 @@ This document defines the lifecycle, scheduling, warmup, incremental rendering, 
   merging, tile quantization, and area-ratio fallback
   as prepared-scene packet rectangles. Backend events must not directly mutate
   the active frame's immutable incremental context.
-- `IncrementalFrameStatus.plan` must describe the planner inputs and selected
-  dirty rectangles and tiles for the completed frame.
+- `IncrementalFrameStatus.plan` must report the accumulated reason mask,
+  selected start stage, dirty rectangles, and tiles for the completed frame.
 - `plannedCoverage` and `finalOutputCoverage` must use an
   `IncrementalTileCoverage` tile grid with sorted, non-overlapping half-open
   `IncrementalTileRange` values.

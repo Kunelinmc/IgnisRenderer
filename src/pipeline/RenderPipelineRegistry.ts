@@ -12,13 +12,7 @@ import {
 	type RendererStageDefinition,
 	type RendererStageEnableContext,
 } from "./RendererStageGraph";
-import {
-	getDefaultIncrementalRegistry,
-	type IncrementalDirtyReasonDescriptor,
-	type IncrementalFrameContext,
-	type IncrementalRegistry,
-	type RenderDirtyReason,
-} from "./incremental";
+import type { IncrementalFrameContext } from "./incremental";
 import type {
 	ResolvedPostProcessState,
 } from "../postprocess";
@@ -51,22 +45,16 @@ export type RenderPipelineStagePredicate = (
 	context: RenderPipelineStageRunContext
 ) => boolean;
 
-export interface RenderPipelineStageIncrementalOptions {
-	order?: number;
-}
-
 export interface RenderPipelineStageRegistration {
 	id: FramePassStage;
 	kind: RenderPipelineStageKind;
 	dependsOn?: readonly FramePassStage[];
 	enabled?: (context: RendererStageEnableContext) => boolean;
 	shouldRun?: RenderPipelineStagePredicate;
-	incremental?: RenderPipelineStageIncrementalOptions;
 }
 
 export interface RenderPipelineRegistryOptions {
 	stages?: readonly RenderPipelineStageRegistration[];
-	incrementalRegistry?: IncrementalRegistry;
 }
 
 export interface RenderPipelineFramePlanOptions {
@@ -97,47 +85,20 @@ function isFramePassKind(kind: RenderPipelineStageKind): boolean {
 
 export class RenderPipelineRegistry {
 	private _stages = new Map<FramePassStage, RegisteredPipelineStage>();
-	private _incrementalRegistry: IncrementalRegistry;
 
 	constructor(options: RenderPipelineRegistryOptions = {}) {
-		this._incrementalRegistry =
-			options.incrementalRegistry ?? getDefaultIncrementalRegistry().clone();
 		for (const stage of options.stages ?? []) {
 			this._registerPipelineStage(stage, true);
 		}
 	}
 
-	public get incremental(): IncrementalRegistry {
-		return this._incrementalRegistry;
-	}
-
-	/**
-	 * Registers a custom dirty reason in this pipeline's incremental registry.
-	 *
-	 * @param descriptor Dirty reason behavior used by incremental planning.
-	 * @returns Allocated dirty reason mask.
-	 * @sideEffects Mutates the incremental registry.
-	 */
-	public registerDirtyReason(
-		descriptor: IncrementalDirtyReasonDescriptor
-	): number {
-		return this._incrementalRegistry.registerDirtyReason(descriptor);
-	}
-
-	public unregisterDirtyReason(id: RenderDirtyReason): void {
-		this._incrementalRegistry.unregisterDirtyReason(id);
-	}
-
 	/**
 	 * Registers a renderer pipeline stage or backend/shared frame pass stage.
 	 *
-	 * @param stage Stage metadata used for ordering, enablement, pass planning,
-	 * and incremental first-pass ordering.
-	 * @returns Nothing.
+	 * @param stage Stage metadata used for ordering, enablement, and pass planning.
 	 * @constraints Custom `renderer` stages are planning-only unless `Renderer`
 	 * owns an internal executor for the id.
-	 * @sideEffects Mutates stage registrations and, for pass stages, incremental
-	 * pass ordering metadata.
+	 * @sideEffects Mutates stage registrations.
 	 */
 	public registerPipelineStage(stage: RenderPipelineStageRegistration): void {
 		this._registerPipelineStage(stage, false);
@@ -152,9 +113,6 @@ export class RenderPipelineRegistry {
 			throw new Error(`Cannot unregister built-in pipeline stage "${id}".`);
 		}
 		this._stages.delete(id);
-		if (isFramePassKind(stage.kind)) {
-			this._incrementalRegistry.unregisterFramePass(id);
-		}
 	}
 
 	/**
@@ -297,14 +255,5 @@ export class RenderPipelineRegistry {
 			builtIn,
 		};
 		this._stages.set(stage.id, registered);
-		if (isFramePassKind(stage.kind)) {
-			this._incrementalRegistry.registerFramePass(
-				{
-					id: stage.id,
-					order: stage.incremental?.order,
-				},
-				builtIn
-			);
-		}
 	}
 }

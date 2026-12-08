@@ -31,8 +31,8 @@ This document defines logical post-process declarations, planning, backend execu
   must preserve premultiplied alpha and reset transparent pixels to zero.
 - `PostProcessPassConfig.schedule` must own placement and numeric order only.
   Resource behavior and incremental rendering policy must not appear in the
-  schedule. Post-process passes must not register metadata with
-  `IncrementalRegistry` or tune scene dirty-region coverage.
+  schedule. Post-process passes must not register incremental dirty-reason
+  metadata or tune scene dirty-region coverage.
 - Frame-stage classification must not infer stages from logical effect IDs.
   Backend scheduling must use the enclosing `"postprocess"` frame stage.
 - `PostProcessPassConfig.label` may provide a human-readable pass name for
@@ -461,7 +461,7 @@ class CustomPass extends PostProcessPass {
 ## Verification
 
 ```bash
-bun tests/static/pipeline/test_incremental_frame_planner.mjs
+bun tests/static/renderer/test_renderer_incremental_pixels.mjs
 bun tests/static/postprocess/test_renderer_postprocess_registry.mjs
 bun tests/static/webgpu/test_webgpu_post_graph.mjs
 bun tests/static/webgpu/test_webgpu_ssr_intersections.mjs

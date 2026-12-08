@@ -1,7 +1,5 @@
-import {
-	type FramePassStage,
-	type ResolvedFeatureState,
-} from "./types";
+import type { FramePassStage } from "./types";
+
 export const RENDER_DIRTY_REASON_MASK = {
 	unknown: 1 << 0,
 	resize: 1 << 1,
@@ -224,75 +222,6 @@ export interface IncrementalFrameContext {
 	temporalHistoryReset: boolean;
 }
 
-export interface IncrementalPlanInput {
-	enabled: boolean;
-	reasonMask: number;
-	features: ResolvedFeatureState;
-	hasEnabledShadows?: boolean;
-	/** Whether the prepared view contains enabled planar-reflection receivers. */
-	hasEnabledReflections?: boolean;
-	registry?: IncrementalRegistry;
-}
-
-export interface IncrementalPlan {
-	firstPass: FramePassStage | null;
-	forceFullFrame: boolean;
-	temporalHistoryReset: boolean;
-	reasonMask: number;
-}
-
-export type IncrementalDirtyReasonGroup =
-	| "simulation"
-	| "geometry"
-	| "postfx"
-	| "interaction"
-	| (string & {});
-
-export type IncrementalFirstPassResolver = (
-	input: IncrementalPlanInput,
-	registry: IncrementalRegistry
-) => FramePassStage | null;
-
-export interface IncrementalDirtyReasonDescriptor {
-	readonly id: string;
-	readonly groups?: readonly IncrementalDirtyReasonGroup[];
-	readonly firstPass?: FramePassStage | IncrementalFirstPassResolver | null;
-	readonly forceFullFrame?: boolean;
-	readonly temporalHistoryReset?: boolean;
-	readonly invalidatesSceneBounds?: boolean;
-}
-
-export interface IncrementalFramePassDescriptor {
-	readonly id: FramePassStage;
-	readonly order?: number;
-}
-
-interface RegisteredDirtyReasonDescriptor
-	extends IncrementalDirtyReasonDescriptor {
-	readonly mask: number;
-	readonly groups: readonly IncrementalDirtyReasonGroup[];
-	readonly builtIn: boolean;
-}
-
-interface RegisteredFramePassDescriptor extends IncrementalFramePassDescriptor {
-	readonly order: number;
-	readonly builtIn: boolean;
-}
-
-interface DirtyReasonSeed extends IncrementalDirtyReasonDescriptor {
-	readonly mask: number;
-}
-
-const BUILTIN_FRAME_PASS_STAGE_ORDER: FramePassStage[] = [
-	"particle-sim",
-	"shadow",
-	"reflection",
-	"main-opaque",
-	"main-transparent",
-	"particles",
-	"postprocess",
-];
-
 export const DEFAULT_INCREMENTAL_DIRTY_TILE_SIZE = 32;
 
 export const DEFAULT_INCREMENTAL_RENDERING_OPTIONS: IncrementalRenderingOptions =
@@ -304,379 +233,35 @@ export const DEFAULT_INCREMENTAL_RENDERING_OPTIONS: IncrementalRenderingOptions 
 		temporalPolicy: "conservative-reset",
 	};
 
-const DIRTY_REASON_SEEDS: readonly DirtyReasonSeed[] = [
-	{
-		id: "unknown",
-		mask: RENDER_DIRTY_REASON_MASK.unknown,
-		forceFullFrame: true,
-		temporalHistoryReset: true,
-		invalidatesSceneBounds: true,
-	},
-	{
-		id: "resize",
-		mask: RENDER_DIRTY_REASON_MASK.resize,
-		groups: ["geometry"],
-		forceFullFrame: true,
-		temporalHistoryReset: true,
-	},
-	{
-		id: "camera",
-		mask: RENDER_DIRTY_REASON_MASK.camera,
-		groups: ["geometry"],
-		forceFullFrame: true,
-		temporalHistoryReset: true,
-	},
-	{
-		id: "transform",
-		mask: RENDER_DIRTY_REASON_MASK.transform,
-		groups: ["geometry"],
-		temporalHistoryReset: true,
-		invalidatesSceneBounds: true,
-	},
-	{
-		id: "material",
-		mask: RENDER_DIRTY_REASON_MASK.material,
-		groups: ["geometry"],
-		temporalHistoryReset: true,
-	},
-	{
-		id: "texture",
-		mask: RENDER_DIRTY_REASON_MASK.texture,
-		groups: ["geometry"],
-	},
-	{
-		id: "lighting",
-		mask: RENDER_DIRTY_REASON_MASK.lighting,
-		groups: ["geometry"],
-		forceFullFrame: true,
-		temporalHistoryReset: true,
-	},
-	{
-		id: "shadow",
-		mask: RENDER_DIRTY_REASON_MASK.shadow,
-		groups: ["geometry"],
-		forceFullFrame: true,
-		temporalHistoryReset: true,
-	},
-	{
-		id: "postfx",
-		mask: RENDER_DIRTY_REASON_MASK.postfx,
-		groups: ["postfx"],
-		forceFullFrame: true,
-	},
-	{
-		id: "interaction",
-		mask: RENDER_DIRTY_REASON_MASK.interaction,
-		groups: ["interaction"],
-	},
-	{
-		id: "physics",
-		mask: RENDER_DIRTY_REASON_MASK.physics,
-		groups: ["simulation"],
-		temporalHistoryReset: true,
-		invalidatesSceneBounds: true,
-	},
-	{
-		id: "particles",
-		mask: RENDER_DIRTY_REASON_MASK.particles,
-		groups: ["simulation"],
-		forceFullFrame: true,
-		temporalHistoryReset: true,
-		invalidatesSceneBounds: true,
-	},
-	{
-		id: "decal",
-		mask: RENDER_DIRTY_REASON_MASK.decal,
-		firstPass: "main-opaque",
-		temporalHistoryReset: true,
-	},
-	{
-		id: "probe-capture",
-		mask: RENDER_DIRTY_REASON_MASK["probe-capture"],
-		groups: ["geometry"],
-		forceFullFrame: true,
-		temporalHistoryReset: true,
-	},
-	{
-		id: "render-target",
-		mask: RENDER_DIRTY_REASON_MASK["render-target"],
-		groups: ["geometry"],
-		forceFullFrame: true,
-		temporalHistoryReset: true,
-	},
-];
-
-export class IncrementalRegistry {
-	private _dirtyReasons = new Map<string, RegisteredDirtyReasonDescriptor>();
-	private _dirtyReasonsByMask = new Map<number, RegisteredDirtyReasonDescriptor>();
-	private _framePasses = new Map<FramePassStage, RegisteredFramePassDescriptor>();
-	private _nextCustomDirtyReasonBit = 15;
-	private _nextFramePassOrder = 0;
-
-	constructor() {
-		for (const descriptor of DIRTY_REASON_SEEDS) {
-			this._registerDirtyReason(descriptor, true);
-		}
-		for (let order = 0; order < BUILTIN_FRAME_PASS_STAGE_ORDER.length; order++) {
-			this.registerFramePass(
-				{
-					id: BUILTIN_FRAME_PASS_STAGE_ORDER[order],
-					order,
-				},
-				true
-			);
-		}
-	}
-
-	/**
-	 * Snapshots registration state for an independent rendering runtime.
-	 *
-	 * @returns A registry whose later mutations cannot affect this registry.
-	 * @internal Owned by pipeline composition; applications should register
-	 * runtime behavior through `Renderer.pipeline`.
-	 */
-	public clone(): IncrementalRegistry {
-		const registry = new IncrementalRegistry();
-		registry._dirtyReasons = new Map(this._dirtyReasons);
-		registry._dirtyReasonsByMask = new Map(this._dirtyReasonsByMask);
-		registry._framePasses = new Map(this._framePasses);
-		registry._nextCustomDirtyReasonBit = this._nextCustomDirtyReasonBit;
-		registry._nextFramePassOrder = this._nextFramePassOrder;
-		return registry;
-	}
-
-	/**
-	 * Registers a custom dirty reason and allocates a stable bit mask for it.
-	 *
-	 * @param descriptor Dirty reason behavior used by incremental planning.
-	 * @returns The allocated dirty reason mask.
-	 * @sideEffects Mutates the registry. Allocated bits are not reused after
-	 * unregistering a custom reason.
-	 */
-	public registerDirtyReason(
-		descriptor: IncrementalDirtyReasonDescriptor
-	): number {
-		return this._registerDirtyReason(descriptor, false).mask;
-	}
-
-	/**
-	 * Unregisters a custom dirty reason.
-	 *
-	 * @param id Custom dirty reason id to remove.
-	 * @sideEffects Mutates the registry. Built-in reasons cannot be removed.
-	 */
-	public unregisterDirtyReason(id: string): void {
-		const descriptor = this._dirtyReasons.get(id);
-		if (!descriptor) {
-			return;
-		}
-		if (descriptor.builtIn) {
-			throw new Error(`Cannot unregister built-in dirty reason "${id}".`);
-		}
-		this._dirtyReasons.delete(id);
-		this._dirtyReasonsByMask.delete(descriptor.mask);
-	}
-
-	public getDirtyReasonMask(reason: RenderDirtyReason | undefined): number {
-		if (!reason) {
-			return RENDER_DIRTY_REASON_MASK.unknown;
-		}
-		return (
-			this._dirtyReasons.get(reason)?.mask ??
-			RENDER_DIRTY_REASON_MASK.unknown
-		);
-	}
-
-	public hasAnyDirtyReason(
-		mask: number,
-		...reasons: RenderDirtyReason[]
-	): boolean {
-		for (const reason of reasons) {
-			if ((mask & this.getDirtyReasonMask(reason)) !== 0) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	public doesDirtyReasonInvalidateSceneBounds(
-		reason: RenderDirtyReason
-	): boolean {
-		const descriptor = this._dirtyReasons.get(reason);
-		if (!descriptor) {
-			return true;
-		}
-		return descriptor.invalidatesSceneBounds === true;
-	}
-
-	public getDirtyReasonDescriptorsForMask(
-		mask: number
-	): RegisteredDirtyReasonDescriptor[] {
-		const normalizedMask = mask >>> 0;
-		const descriptors: RegisteredDirtyReasonDescriptor[] = [];
-		let matchedMask = 0;
-		for (const descriptor of this._dirtyReasonsByMask.values()) {
-			if ((normalizedMask & descriptor.mask) === 0) {
-				continue;
-			}
-			descriptors.push(descriptor);
-			matchedMask |= descriptor.mask;
-		}
-		if ((normalizedMask & ~matchedMask) !== 0) {
-			const unknown = this._dirtyReasons.get("unknown");
-			if (unknown && !descriptors.includes(unknown)) {
-				descriptors.push(unknown);
-			}
-		}
-		return descriptors;
-	}
-
-	public registerFramePass(
-		descriptor: IncrementalFramePassDescriptor,
-		builtIn = false
-	): void {
-		if (!descriptor.id) {
-			throw new Error("Incremental frame pass id is required.");
-		}
-		const current = this._framePasses.get(descriptor.id);
-		if (current?.builtIn && !builtIn) {
-			throw new Error(
-				`Cannot register built-in incremental frame pass "${descriptor.id}".`
-			);
-		}
-		if (
-			current?.builtIn &&
-			builtIn &&
-			descriptor.order === undefined
-		) {
-			return;
-		}
-		const order =
-			typeof descriptor.order === "number" &&
-			Number.isFinite(descriptor.order) ?
-				descriptor.order
-			:	this._nextFramePassOrder++;
-		this._nextFramePassOrder = Math.max(this._nextFramePassOrder, order + 1);
-		this._framePasses.set(descriptor.id, {
-			id: descriptor.id,
-			order,
-			builtIn,
-		});
-	}
-
-	public unregisterFramePass(id: FramePassStage): void {
-		const descriptor = this._framePasses.get(id);
-		if (!descriptor) {
-			return;
-		}
-		if (descriptor.builtIn) {
-			throw new Error(`Cannot unregister built-in frame pass "${id}".`);
-		}
-		this._framePasses.delete(id);
-	}
-
-	public pickEarliestPass(candidates: FramePassStage[]): FramePassStage {
-		let earliest = candidates[0];
-		let earliestIndex = this.getFramePassOrder(earliest);
-		for (let index = 1; index < candidates.length; index++) {
-			const candidate = candidates[index];
-			const candidateIndex = this.getFramePassOrder(candidate);
-			if (candidateIndex < earliestIndex) {
-				earliest = candidate;
-				earliestIndex = candidateIndex;
-			}
-		}
-		return earliest;
-	}
-
-	public getFramePassOrder(stage: FramePassStage): number {
-		return this._framePasses.get(stage)?.order ?? Number.MAX_SAFE_INTEGER;
-	}
-
-	private _registerDirtyReason(
-		descriptor: IncrementalDirtyReasonDescriptor & { readonly mask?: number },
-		builtIn: boolean
-	): RegisteredDirtyReasonDescriptor {
-		if (!descriptor.id) {
-			throw new Error("Dirty reason id is required.");
-		}
-		if (this._dirtyReasons.has(descriptor.id)) {
-			throw new Error(`Dirty reason "${descriptor.id}" is already registered.`);
-		}
-		const mask = builtIn ? descriptor.mask : this._allocateCustomDirtyReasonMask();
-		if (typeof mask !== "number" || !Number.isFinite(mask) || mask <= 0) {
-			throw new Error(`Dirty reason "${descriptor.id}" requires a valid mask.`);
-		}
-		const normalizedMask = mask >>> 0;
-		if (this._dirtyReasonsByMask.has(normalizedMask)) {
-			throw new Error(
-				`Dirty reason mask ${normalizedMask} is already registered.`
-			);
-		}
-		const registered: RegisteredDirtyReasonDescriptor = {
-			id: descriptor.id,
-			mask: normalizedMask,
-			groups: descriptor.groups ? descriptor.groups.slice() : [],
-			firstPass: descriptor.firstPass,
-			forceFullFrame: descriptor.forceFullFrame === true,
-			temporalHistoryReset: descriptor.temporalHistoryReset === true,
-			invalidatesSceneBounds: descriptor.invalidatesSceneBounds === true,
-			builtIn,
-		};
-		this._dirtyReasons.set(registered.id, registered);
-		this._dirtyReasonsByMask.set(registered.mask, registered);
-		return registered;
-	}
-
-	private _allocateCustomDirtyReasonMask(): number {
-		if (this._nextCustomDirtyReasonBit >= 31) {
-			throw new Error("No incremental dirty reason bits are available.");
-		}
-		const mask = 1 << this._nextCustomDirtyReasonBit;
-		this._nextCustomDirtyReasonBit++;
-		return mask >>> 0;
-	}
-}
-
-const DEFAULT_INCREMENTAL_REGISTRY = new IncrementalRegistry();
-
-/**
- * Returns the standalone incremental registry used to seed renderer-local
- * registries for frame stages and dirty reasons.
- */
-export function getDefaultIncrementalRegistry(): IncrementalRegistry {
-	return DEFAULT_INCREMENTAL_REGISTRY;
-}
-
-export function registerRenderDirtyReason(
-	descriptor: IncrementalDirtyReasonDescriptor
-): number {
-	return DEFAULT_INCREMENTAL_REGISTRY.registerDirtyReason(descriptor);
-}
-
-export function unregisterRenderDirtyReason(id: string): void {
-	DEFAULT_INCREMENTAL_REGISTRY.unregisterDirtyReason(id);
-}
+const DIRTY_REASON_MASK_BY_NAME = new Map<string, number>(Object.entries(RENDER_DIRTY_REASON_MASK));
+const SCENE_BOUNDS_DIRTY_REASONS =
+	RENDER_DIRTY_REASON_MASK.unknown |
+	RENDER_DIRTY_REASON_MASK.transform |
+	RENDER_DIRTY_REASON_MASK.physics |
+	RENDER_DIRTY_REASON_MASK.particles;
 
 export function doesRenderDirtyReasonInvalidateSceneBounds(
 	reason: RenderDirtyReason
 ): boolean {
-	return DEFAULT_INCREMENTAL_REGISTRY.doesDirtyReasonInvalidateSceneBounds(
-		reason
-	);
+	return (renderDirtyReasonToMask(reason) & SCENE_BOUNDS_DIRTY_REASONS) !== 0;
 }
 
 export function renderDirtyReasonToMask(
 	reason: RenderDirtyReason | undefined
 ): number {
-	return DEFAULT_INCREMENTAL_REGISTRY.getDirtyReasonMask(reason);
+	return DIRTY_REASON_MASK_BY_NAME.get(reason ?? "unknown") ?? RENDER_DIRTY_REASON_MASK.unknown;
 }
 
 export function hasAnyDirtyReason(
 	mask: number,
 	...reasons: RenderDirtyReason[]
 ): boolean {
-	return DEFAULT_INCREMENTAL_REGISTRY.hasAnyDirtyReason(mask, ...reasons);
+	for (const reason of reasons) {
+		if ((mask & renderDirtyReasonToMask(reason)) !== 0) {
+			return true;
+		}
+	}
+	return false;
 }
 
 function normalizeIncrementalRenderingOptions(
@@ -718,60 +303,6 @@ export function mergeIncrementalRenderingOptions(
 		...current,
 		...next,
 	});
-}
-
-export class IncrementalFramePlanner {
-	public static plan(input: IncrementalPlanInput): IncrementalPlan {
-		const reasonMask = input.reasonMask >>> 0;
-		const registry = input.registry ?? DEFAULT_INCREMENTAL_REGISTRY;
-		const requiresSceneReplay = input.hasEnabledShadows === true ||
-			input.hasEnabledReflections === true;
-		if (!input.enabled) {
-			return {
-				firstPass: null,
-				forceFullFrame: true,
-				temporalHistoryReset: true,
-				reasonMask,
-			};
-		}
-
-		if (reasonMask === 0) {
-			return {
-				firstPass: null,
-				forceFullFrame: requiresSceneReplay,
-				temporalHistoryReset: requiresSceneReplay,
-				reasonMask,
-			};
-		}
-
-		const candidates: FramePassStage[] = [];
-		let temporalHistoryReset = requiresSceneReplay;
-		let forceFullFrame = requiresSceneReplay;
-		for (const descriptor of registry.getDirtyReasonDescriptorsForMask(reasonMask)) {
-			forceFullFrame ||= descriptor.forceFullFrame === true ||
-				descriptor.groups.includes("postfx");
-			temporalHistoryReset ||= descriptor.temporalHistoryReset === true;
-			const firstPass = resolveDirtyReasonFirstPass(
-				descriptor,
-				input,
-				registry
-			);
-			if (firstPass) {
-				candidates.push(firstPass);
-			}
-		}
-
-		if (candidates.length === 0) {
-			candidates.push("main-opaque");
-		}
-
-		return {
-			firstPass: registry.pickEarliestPass(candidates),
-			forceFullFrame,
-			temporalHistoryReset,
-			reasonMask,
-		};
-	}
 }
 
 export function makeFullScreenRect(width: number, height: number): DirtyRect {
@@ -1033,35 +564,6 @@ function unionDirtyRect(left: DirtyRect, right: DirtyRect): DirtyRect {
 		width: maxX - minX,
 		height: maxY - minY,
 	};
-}
-
-function resolveDirtyReasonFirstPass(
-	descriptor: RegisteredDirtyReasonDescriptor,
-	input: IncrementalPlanInput,
-	registry: IncrementalRegistry
-): FramePassStage | null {
-	if (typeof descriptor.firstPass === "function") {
-		return descriptor.firstPass(input, registry);
-	}
-	if (descriptor.firstPass) {
-		return descriptor.firstPass;
-	}
-	for (const group of descriptor.groups) {
-		switch (group) {
-			case "simulation":
-				return "particle-sim";
-			case "geometry":
-				return input.hasEnabledShadows ? "shadow" :
-					input.hasEnabledReflections ? "reflection" : "main-opaque";
-			case "postfx":
-				return "main-opaque";
-			case "interaction":
-				return null;
-			default:
-				break;
-		}
-	}
-	return null;
 }
 
 function getDirtyRectArea(rect: DirtyRect): number {

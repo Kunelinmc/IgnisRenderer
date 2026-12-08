@@ -7,7 +7,6 @@ import { MeshAsset } from "../../../src/meshes/MeshAsset.ts";
 import { MeshInstance } from "../../../src/meshes/MeshInstance.ts";
 import { DirectionalLight } from "../../../src/lights/DirectionalLight.ts";
 import { installNoopPostProcessAdapter } from "../../helpers/postprocess.mjs";
-import { getDefaultIncrementalRegistry } from "../../../src/pipeline/incremental.ts";
 import { TestRenderBackend } from "../../helpers/TestRenderBackend.mjs";
 
 class RegistryBackend extends TestRenderBackend {
@@ -303,38 +302,80 @@ async function testRendererRegistrationsRemainIndependent() {
 			const stage = `isolated-stage-${index}`;
 			renderer.pipeline.registerPipelineStage({
 				id: stage, kind: "backend-pass", dependsOn: ["main-opaque"],
-				shouldRun: () => true, incremental: { order: 4.5 },
+				shouldRun: () => true,
 			});
-			renderer.pipeline.registerDirtyReason({ id: "isolated-request", firstPass: stage });
 		}
 		for (const [index, renderer] of renderers.entries()) {
-			renderer.requestRender("isolated-request");
-			const result = await renderer.renderFrame(16);
-			assert.equal(result.incremental.plan.firstPass, `isolated-stage-${index}`);
-			assert.equal(result.incremental.plan.forceFullFrame, false);
+			backends[index].executedPasses.length = 0;
+			renderer.requestRender("unknown");
+			await renderer.renderFrame(16);
+			assert.ok(backends[index].executedPasses.includes(`isolated-stage-${index}`));
+			assert.equal(
+				backends[index].executedPasses.includes(`isolated-stage-${1 - index}`),
+				false,
+			);
 		}
 	} finally {
 		for (const renderer of renderers) await renderer.destroy();
 	}
 }
 
-async function testSceneReasonIdentitySurvivesLocalMaskAllocation() {
+async function testUnknownSceneReasonTriggersConservativeFullFrame() {
 	const renderer = createRenderer(new RegistryBackend());
-	const defaults = getDefaultIncrementalRegistry();
 	try {
 		await renderer.renderFrame(0);
-		renderer.pipeline.registerDirtyReason({
-			id: "local-mask-owner", firstPass: "main-transparent",
-		});
-		defaults.registerDirtyReason({
-			id: "scene-global-reason", forceFullFrame: true,
-		});
-		renderer.scene.invalidate("scene-global-reason");
-		const result = await renderer.renderFrame(16);
-		assert.equal(result.incremental.plan.forceFullFrame, true,
-			"a scene reason must not be mistaken for a local reason with the same bit");
+		let now = 0;
+		for (const reason of [
+			"unrecognized-scene-reason", "reflection-probe",
+			"postfx-light", "postfx-standard", "postfx-cinematic",
+		]) {
+			renderer.scene.invalidate(reason);
+			now += 16;
+			const { incremental } = await renderer.renderFrame(now);
+			assert.equal(incremental.plan.reasonMask, 1, reason);
+			assert.equal(incremental.plan.forceFullFrame, true, reason);
+			assert.equal(incremental.plan.temporalHistoryReset, true, reason);
+			assert.equal(incremental.plan.firstPass, null, reason);
+		}
 	} finally {
-		defaults.unregisterDirtyReason("scene-global-reason");
+		await renderer.destroy();
+	}
+}
+
+async function testIncrementalDecisionsOnRenderedFrames() {
+	const renderer = createRenderer(new RegistryBackend());
+	try {
+		let now = 0;
+		await renderer.renderFrame(now);
+		const cases = [
+			// Reasons, accumulated mask, first pass, full replay, history reset.
+			[[], 0, null, false, false],
+			[["interaction"], 1 << 9, "main-opaque", false, false],
+			[["texture", "physics"], (1 << 5) | (1 << 10), "particle-sim", false, true],
+			[["decal"], 1 << 12, "main-opaque", false, true],
+			[["probe-capture"], 1 << 13, null, true, true],
+			[["render-target"], 1 << 14, null, true, true],
+			[["particles"], 1 << 11, null, true, true],
+			[["postfx", "physics"], (1 << 8) | (1 << 10), null, true, true],
+		];
+		for (const [reasons, reasonMask, firstPass, forceFullFrame, temporalHistoryReset] of cases) {
+			for (const reason of reasons) renderer.requestRender(reason);
+			now += 16;
+			const { incremental } = await renderer.renderFrame(now);
+			const plan = incremental.plan;
+			assert.equal(plan.reasonMask, reasonMask);
+			assert.equal(plan.firstPass, firstPass);
+			assert.equal(plan.forceFullFrame, forceFullFrame);
+			assert.equal(plan.temporalHistoryReset, temporalHistoryReset);
+		}
+		renderer.setIncrementalRendering({ enabled: false });
+		await renderer.renderFrame(now + 16);
+		renderer.requestRender("texture");
+		const { incremental } = await renderer.renderFrame(now + 32);
+		assert.equal(incremental.plan.forceFullFrame, true);
+		assert.equal(incremental.plan.temporalHistoryReset, true);
+		assert.equal(incremental.plan.firstPass, null);
+	} finally {
 		await renderer.destroy();
 	}
 }
@@ -445,7 +486,8 @@ async function run() {
 		await testRendererReturnsUnchangedCoverageForCleanFrame();
 		await testFailedFramesRetryWithFullCoverage();
 		await testRendererRegistrationsRemainIndependent();
-		await testSceneReasonIdentitySurvivesLocalMaskAllocation();
+		await testUnknownSceneReasonTriggersConservativeFullFrame();
+		await testIncrementalDecisionsOnRenderedFrames();
 		await testNonLocalSceneEffectsReplayProducersAndReceivers();
 		await testRendererWarnsForMissingRendererStageExecutor();
 
@@ -457,30 +499,29 @@ async function run() {
 		backend.skippedPasses.length = 0;
 
 		const customPassId = "custom-registry-pass";
-		const customReasonId = "custom-registry-dirty";
 		renderer.pipeline.registerPipelineStage({
 			id: customPassId,
 			kind: "backend-pass",
 			dependsOn: ["main-opaque"],
 			shouldRun: () => true,
-			incremental: { order: 4.5 },
-		});
-		renderer.pipeline.registerDirtyReason({
-			id: customReasonId,
-			firstPass: customPassId,
 		});
 
 		try {
-			renderer.requestRender(customReasonId);
+			backend.attachContext.events.emit({
+				type: "render-invalidated",
+				reason: "texture",
+				dirtyRects: [{ x: 64, y: 32, width: 8, height: 8 }],
+			});
 			const result = await renderer.renderFrame(16);
 
 			const stats = renderer.getLastIncrementalFrameStats();
-			assert.equal(stats.firstPass, customPassId);
+			assert.equal(stats.firstPass, "main-opaque");
 			assert.equal(stats.forceFullFrame, false);
 			assert.equal(result.incremental.plannedCoverage.mode, "partial");
+			assert.ok(stats.dirtyAreaRatio > 0 && stats.dirtyAreaRatio < 1);
 			assert.equal(result.incremental.finalOutputCoverage.mode, "full");
-			assert.ok(backend.skippedPasses.includes("main-opaque"));
 			assert.equal(backend.skippedPasses.includes("postprocess"), true);
+			assert.ok(backend.executedPasses.includes("main-opaque"));
 			assert.ok(backend.executedPasses.includes(customPassId));
 			const framePlan = backend.contexts.at(-1).framePlan;
 			assert.ok(framePlan);
@@ -489,14 +530,7 @@ async function run() {
 					(pass) => pass.stage === customPassId && pass.enabled
 				)
 			);
-			assert.equal(
-				framePlan.backendPasses.find(
-					(pass) => pass.stage === "main-opaque"
-				)?.enabled,
-				false
-			);
 		} finally {
-			renderer.pipeline.unregisterDirtyReason(customReasonId);
 			renderer.pipeline.unregisterPipelineStage(customPassId);
 		}
 

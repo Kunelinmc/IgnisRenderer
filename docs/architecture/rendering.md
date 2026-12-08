@@ -189,8 +189,8 @@ nearer surfaces can refract already-composited farther transparent surfaces.
 
 `Renderer` owns the public post-process registry; backends own execution.
 Logical pass registration owns effect configuration and order independently of
-the incremental scene registry. Passes do not describe scene dirty-region
-inflation or fallback policy.
+incremental scene dirty-region planning. Passes do not describe scene
+dirty-region inflation or fallback policy.
 `PostProcessPlanner` resolves logical order and resource declarations once per
 frame. GPU backends compose the resulting subgraph into their authoritative
 whole-frame graph, while Software executes the logical plan directly.

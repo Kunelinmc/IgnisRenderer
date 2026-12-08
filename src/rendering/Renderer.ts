@@ -34,7 +34,7 @@ import { getWarmupStartDelay } from "../pipeline/WarmupScheduler";
 import {
 	buildDirtyTileCoverage,
 	DEFAULT_INCREMENTAL_RENDERING_OPTIONS,
-	getDefaultIncrementalRegistry,
+	doesRenderDirtyReasonInvalidateSceneBounds,
 	makeFullScreenRect,
 	mergeIncrementalRenderingOptions,
 	renderDirtyReasonToMask,
@@ -869,9 +869,9 @@ export class Renderer extends EventEmitter<RendererEvents> implements FrameCoord
 	}
 
 	/**
-	 * Retrieves planner statistics for the last successfully completed frame.
+	 * Retrieves incremental rendering statistics for the last successfully completed frame.
 	 *
-	 * @returns The last successful frame planner stats, or null if no frame completed.
+	 * @returns The last successful frame's statistics, or null if no frame completed.
 	 * Prefer the `incremental` value returned by `renderFrame()` for per-frame data.
 	 */
 	public getLastIncrementalFrameStats(): IncrementalFrameStats | null {
@@ -971,20 +971,15 @@ export class Renderer extends EventEmitter<RendererEvents> implements FrameCoord
 
 	private _markFrameDirty(reason: RenderDirtyReason = "unknown"): void {
 		this._frameDirty = true;
-		const registry = this.pipeline.incremental;
-		const reasonMask = registry.getDirtyReasonMask(reason);
-		this._pendingDirtyReasonMask |= reasonMask;
-		this._scene._invalidateRenderState(registry.doesDirtyReasonInvalidateSceneBounds(reason));
+		this._pendingDirtyReasonMask |= renderDirtyReasonToMask(reason);
+		this._scene._invalidateRenderState(
+			doesRenderDirtyReasonInvalidateSceneBounds(reason),
+		);
 	}
 
 	private _consumeDirtyReasonMask(): number {
-		const sceneReasonMask = this._scene.consumeDirtyReasonMask();
-		let combinedMask = this._pendingDirtyReasonMask;
-		// Scene reasons use the standalone registry; local custom bits may differ.
-		for (const descriptor of getDefaultIncrementalRegistry()
-			.getDirtyReasonDescriptorsForMask(sceneReasonMask)) {
-			combinedMask |= this.pipeline.incremental.getDirtyReasonMask(descriptor.id);
-		}
+		const combinedMask =
+			this._pendingDirtyReasonMask | this._scene.consumeDirtyReasonMask();
 		this._pendingDirtyReasonMask = 0;
 		return combinedMask >>> 0;
 	}

@@ -416,7 +416,8 @@ export class Scene {
 	}
 
 	/**
-	 * Invalidates authoring-derived state without publishing runtime-local reason bits.
+	 * Advances the scene version and optionally invalidates cached bounds.
+	 * The caller records the dirty reason.
 	 *
 	 * @param invalidateBounds Whether the scene bounds must be recomputed.
 	 * @internal Owned by renderer scheduling; applications should use `invalidate()`.

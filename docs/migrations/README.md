@@ -231,31 +231,20 @@ that mask. The remaining built-in reasons are packed contiguously:
 | `probe-capture` | `17` | `13` |
 | `render-target` | `18` | `14` |
 
-Custom allocation now starts at bit `15` instead of `19`, providing sixteen
-custom reason slots through bit `30`. Other built-in mask values retain their
-existing bit positions.
-
-The removed names have no compatibility aliases and follow unknown-reason
-fallback unless explicitly registered as custom reasons. Rebuild stored or
-cross-version masks from reason names using the current registry. Raw values
-cannot distinguish the old and current layouts: bits `12` through `14` now
-identify the three reasons above, and former high bits may identify custom
-reasons. Do not rely on unknown-reason fallback to migrate numeric masks.
+Other built-in mask values retain their previous bit positions. The removed
+names follow the `unknown` fallback.
 
 `Renderer` continues to replay the complete scene and post-process chain and
-reset temporal history for `postfx`. Standalone `IncrementalFramePlanner` calls
-retain the existing `postfx` policy: full-frame coverage without independently
-requesting a temporal-history reset. Callers that relied on the removed
-cinematic reason's planner reset can register a custom reason with
-`groups: ["postfx"]`, `forceFullFrame: true`, and `temporalHistoryReset: true`.
+reset temporal history for `postfx`.
+
 Post-process schedules contain placement and order only. Remove incremental
 metadata and secondary pass registrations from callers.
 `PostProcessSchedule.incremental`, `PostProcessIncrementalMetadata`,
 `PostProcessGrade`, `GAMMA_PASS_INCREMENTAL`, and `TONE_MAPPING_PASS_INCREMENTAL`
-are removed. Register logical passes with `renderer.postProcess.registerPass()`;
-remove calls to pipeline or incremental-registry `registerPostProcessPass()` and
-`unregisterPostProcessPass()`. Scene preparation and standalone incremental
-planning no longer accept a post-process snapshot. Remove
+are removed. Register logical passes with `renderer.postProcess.registerPass()`.
+Remove legacy calls to `registerPostProcessPass()` and
+`unregisterPostProcessPass()`. Remove the post-process snapshot from scene
+preparation inputs. Remove
 `PostProcessPassResult.preservesOutsideDirtyTiles`; enabled effects always
 produce full-frame output coverage.
 
@@ -275,6 +264,39 @@ alone preserves valid temporal history.
 
 See the [renderer contract](../contracts/renderer.md) and
 [post-process contract](../contracts/postprocess.md).
+
+## Incremental Dirty Reasons and Pipeline Stages
+
+Remove calls to `registerRenderDirtyReason()`, `unregisterRenderDirtyReason()`,
+and `getDefaultIncrementalRegistry()`, along with uses of
+`renderer.pipeline.incremental`, `registerDirtyReason()`, and
+`unregisterDirtyReason()`. Pass a matching built-in reason to
+`renderer.requestRender()` or `scene.invalidate()`. Use either method without a
+reason to request the `unknown` fallback, which redraws the full frame and resets
+temporal history. Unrecognized names follow the same fallback.
+
+Remove imports and type annotations for `IncrementalDirtyReasonDescriptor`,
+`IncrementalFramePassDescriptor`, and `RenderPipelineStageIncrementalOptions`
+when removing the corresponding registrations and stage options.
+
+Rebuild stored masks from reason names using `renderDirtyReasonToMask()` after
+mapping legacy names to their replacements. A numeric mask alone cannot
+distinguish the old and current layouts. Bits `12` through `14` have been
+reassigned, and bits `15` through `31` are unrecognized by the renderer.
+
+Keep custom stages registered through `renderer.pipeline.registerPipelineStage()`.
+Remove `incremental.order` from stage registrations and use `dependsOn` to
+order stages. Incremental plans select built-in start stages. Request a full
+redraw to run an eligible custom stage that a partial frame would skip.
+
+Remove `incrementalRegistry` from the constructor options for `RenderPipelineRegistry`.
+Remove calls to `IncrementalFramePlanner.plan()` and imports of
+`IncrementalFramePlanner`, `IncrementalPlanInput`, and `IncrementalPlan`.
+The renderer determines coverage during frame preparation. For the applied
+start stage, reason mask, and temporal-history decision, read `result.incremental.plan`
+from `await renderer.renderFrame(nowMs)`.
+
+See the [renderer contract](../contracts/renderer.md).
 
 ## Post-Process Implementation Ownership
 

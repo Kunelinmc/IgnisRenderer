@@ -118,10 +118,12 @@ It redraws the complete scene and post-process chain and resets temporal
 history. Ordinary full-frame rendering for enabled effects preserves valid
 temporal history.
 
-Register renderer-specific dirty reasons and passes through `renderer.pipeline`.
-Each renderer owns its registration state; changing another renderer's frame
-stages or dirty reasons cannot change this renderer's dirty coverage. Standalone default
-registry helpers seed future runtimes and do not reconfigure existing ones.
+After `renderFrame()` completes, read `result.incremental.plan` for the
+frame's reason mask, first pass, and temporal-history reset decision.
+
+Register renderer-specific pipeline stages through `renderer.pipeline`. Each
+renderer owns its stage registration state; changing another renderer's frame
+stages cannot affect this renderer.
 
 #### Canvas size
 

@@ -56,8 +56,8 @@ import type { SHCoefficients } from "../maths/types";
 import {
 	buildDirtyTileCoverage,
 	createIncrementalTileCoverage,
-	IncrementalFramePlanner,
 	makeFullScreenRect,
+	RENDER_DIRTY_REASON_MASK,
 	type IncrementalFrameContext,
 	type DirtyRect,
 	type DirtyTileCoverage,
@@ -77,6 +77,19 @@ import {
 import { RendererOcclusionCullingController } from "./RendererOcclusionCullingController";
 
 const _tmpRendererCameraWorldPosition = { x: 0, y: 0, z: 0 };
+
+// Reasons outside this mask require a complete scene replay, including unknown bits.
+const LOCAL_DIRTY_REASONS =
+	RENDER_DIRTY_REASON_MASK.transform |
+	RENDER_DIRTY_REASON_MASK.material |
+	RENDER_DIRTY_REASON_MASK.texture |
+	RENDER_DIRTY_REASON_MASK.interaction |
+	RENDER_DIRTY_REASON_MASK.physics |
+	RENDER_DIRTY_REASON_MASK.decal;
+
+const HISTORY_PRESERVING_DIRTY_REASONS =
+	RENDER_DIRTY_REASON_MASK.texture | RENDER_DIRTY_REASON_MASK.interaction;
+
 const PROBE_FACE_DIRECTIONS = [
 	{ x: 1, y: 0, z: 0 }, { x: -1, y: 0, z: 0 },
 	{ x: 0, y: 1, z: 0 }, { x: 0, y: -1, z: 0 },
@@ -512,25 +525,8 @@ export class FrameCoordinator {
 			forceFullFrame: state.backendInvalidationRequiresFullFrame,
 		});
 		state.frame = preparedResult.frame;
-		const incrementalPlan = IncrementalFramePlanner.plan({
-			enabled: delegate.incrementalOptions.enabled,
-			reasonMask: state.frameDirtyReasonMask,
-			features: state.resolved,
-			hasEnabledShadows: delegate.scene.shadows.hasEnabledBinding(
-				state.frame.lights,
-			),
-			hasEnabledReflections: state.resolved.enableReflection &&
-				state.frame.reflectivePackets.length > 0,
-			registry: delegate.pipeline.incremental,
-		});
 		state.incrementalFrameContext = this._buildIncrementalFrameContext(
-			delegate,
-			incrementalPlan,
-			preparedResult,
-			state.initialFullFrameRect,
-			state.initialFullFrameTiles,
-			this._backend.profile.capabilities.postProcess &&
-				state.resolvedPostProcess.getEnabledPasses().length > 0,
+			delegate, state, preparedResult,
 		);
 		state.incrementalStartStageIndex =
 			state.incrementalFrameContext.enabled &&
@@ -940,50 +936,42 @@ export class FrameCoordinator {
 
 	private _buildIncrementalFrameContext(
 		delegate: FrameCoordinatorDelegate,
-		plan: ReturnType<typeof IncrementalFramePlanner.plan>,
+		state: RenderSceneFrameState,
 		prepared: PreparedSceneCacheBuildResult,
-		initialFullFrameRect: ReturnType<typeof makeFullScreenRect>,
-		initialFullFrameTiles: DirtyTileCoverage,
-		hasEnabledPostProcess: boolean,
 	): IncrementalFrameContext {
 		const enabled = delegate.incrementalOptions.enabled;
-		const requiresHistoryReset = plan.forceFullFrame || prepared.forceFullFrame;
-		// In-place effects need fresh scene input, while valid temporal history survives.
-		const forceFullFrame = requiresHistoryReset || hasEnabledPostProcess;
-		const fullFrameRect = initialFullFrameRect;
-		const fullFrameTiles = initialFullFrameTiles;
-		let dirtyRects = enabled && !forceFullFrame ? prepared.dirtyRects.slice() : [fullFrameRect];
-		let dirtyTiles =
-			enabled && !forceFullFrame
-				? prepared.dirtyTiles.slice()
-				: fullFrameTiles.dirtyTiles.slice();
-		let dirtyTileSize =
-			enabled && !forceFullFrame ? prepared.dirtyTileSize : fullFrameTiles.tileSize;
-		let dirtyTileColumns =
-			enabled && !forceFullFrame ? prepared.dirtyTileColumns : fullFrameTiles.tileColumns;
-		let dirtyTileRows =
-			enabled && !forceFullFrame ? prepared.dirtyTileRows : fullFrameTiles.tileRows;
-		let dirtyAreaRatio = enabled && !forceFullFrame ? prepared.dirtyAreaRatio : 1;
-		if (enabled && !forceFullFrame && dirtyRects.length === 0 && plan.firstPass) {
-			dirtyRects = [fullFrameRect];
-			dirtyTiles = fullFrameTiles.dirtyTiles.slice();
-			dirtyTileSize = fullFrameTiles.tileSize;
-			dirtyTileColumns = fullFrameTiles.tileColumns;
-			dirtyTileRows = fullFrameTiles.tileRows;
-			dirtyAreaRatio = 1;
+		const reasonMask = state.frameDirtyReasonMask >>> 0;
+		const requiresSceneReplay = !enabled || prepared.forceFullFrame ||
+			(reasonMask & ~LOCAL_DIRTY_REASONS) !== 0 ||
+			delegate.scene.shadows.hasEnabledBinding(prepared.frame.lights) ||
+			(state.resolved.enableReflection && prepared.frame.reflectivePackets.length > 0);
+		// Enabled post-processing needs full scene input but can reuse valid history.
+		const forceFullFrame = requiresSceneReplay || (
+			this._backend.profile.capabilities.postProcess &&
+			state.resolvedPostProcess.getEnabledPasses().length > 0
+		);
+		let firstPass: FramePassStage | null = null;
+		if (!forceFullFrame && reasonMask !== 0) {
+			firstPass = (reasonMask & RENDER_DIRTY_REASON_MASK.physics) !== 0
+				? "particle-sim" : "main-opaque";
 		}
+		// An explicit reason without a bounded region covers the viewport from its start pass.
+		const useFullCoverage = forceFullFrame ||
+			(firstPass !== null && prepared.dirtyRects.length === 0);
+		const fullTiles = state.initialFullFrameTiles;
 		return {
 			enabled,
 			forceFullFrame,
-			dirtyRects,
-			dirtyTileSize,
-			dirtyTileColumns,
-			dirtyTileRows,
-			dirtyTiles,
-			dirtyAreaRatio,
-			firstPass: forceFullFrame ? null : plan.firstPass,
-			reasonMask: plan.reasonMask,
-			temporalHistoryReset: plan.temporalHistoryReset || requiresHistoryReset,
+			dirtyRects: useFullCoverage ? [state.initialFullFrameRect] : prepared.dirtyRects.slice(),
+			dirtyTiles: (useFullCoverage ? fullTiles.dirtyTiles : prepared.dirtyTiles).slice(),
+			dirtyTileSize: useFullCoverage ? fullTiles.tileSize : prepared.dirtyTileSize,
+			dirtyTileColumns: useFullCoverage ? fullTiles.tileColumns : prepared.dirtyTileColumns,
+			dirtyTileRows: useFullCoverage ? fullTiles.tileRows : prepared.dirtyTileRows,
+			dirtyAreaRatio: useFullCoverage ? 1 : prepared.dirtyAreaRatio,
+			firstPass,
+			reasonMask,
+			temporalHistoryReset: requiresSceneReplay ||
+				(reasonMask & ~HISTORY_PRESERVING_DIRTY_REASONS) !== 0,
 		};
 	}
 
