@@ -1,8 +1,6 @@
 export { Vector2 } from "./maths/Vector2";
 export { Vector3 } from "./maths/Vector3";
 export { Vector4 } from "./maths/Vector4";
-export { Box2 } from "./maths/Box2";
-export { Box3 } from "./maths/Box3";
 export { Matrix3 } from "./maths/Matrix3";
 export { Matrix4 } from "./maths/Matrix4";
 export { Quaternion } from "./maths/Quaternion";

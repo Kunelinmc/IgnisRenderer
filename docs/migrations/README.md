@@ -5,6 +5,13 @@ IgnisRenderer consumers and contributors. Completed implementation history that
 does not require an action is retained in Git rather than in the documentation
 tree.
 
+## Axis-Aligned Bounds
+
+Remove imports of `Box2` and `Box3`. Use a `min` and `max` pair of `Vector2`
+values to store 2D bounds, or use the `BoundingBox` type for 3D mesh bounds.
+Replace calls to the removed class methods with application-owned bounds
+operations.
+
 ## Built-in Shader Sources
 
 For code importing the shader submodule directly, pass a shader definition to
