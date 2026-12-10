@@ -635,10 +635,20 @@ bun tests/static/webgl/test_webgl_frame_executor_fxaa.mjs
 
 ### Internal frame graph
 
+Backend tests that attach WebGL directly must supply a complete `RenderSurface`
+and an event sink. Applications should let `Renderer` attach the backend.
+
 ```ts
+import { WebGLBackend } from "../src/backends/webgl/WebGLBackend";
+import { resolveDisplayOutputOptions } from "../src/rendering/DisplayOutput";
+
 const backend = new WebGLBackend();
 backend.attach({
-	surface: { canvas },
+	surface: {
+		canvas,
+		displayOutput: resolveDisplayOutputOptions(),
+		alphaMode: "opaque",
+	},
 	events,
 });
 ```

@@ -37,10 +37,11 @@ for your bundler. See the [Vite and esbuild setup](docs/migrations/README.md#bui
 
 ## Architecture
 
-`Renderer` provides the main application interface. Scene objects are organized
-through a familiar node hierarchy, while the engine uses an ECS internally for
-efficient updates. Rendering, animation, physics, and particles are coordinated
-through a shared frame pipeline before work is passed to the selected backend.
+`Renderer` provides the main application interface. The `Scene` node hierarchy
+owns scene state. Applications that need component queries can create an
+optional `experimentalECS.ECSWorld` projection of that hierarchy. A shared frame
+pipeline coordinates rendering, animation, physics, and particles with the
+selected backend.
 
 ## Project Structure
 
@@ -54,7 +55,7 @@ IgnisRenderer/
 |   |-- rendergraph/   Shared render graph building and compilation
 |   |-- postprocess/   Screen-space visual effects
 |   |-- shaders/       Shader programs for each backend
-|   |-- ecs/           Internal scene data storage
+|   |-- ecs/           Optional, application-owned scene projection
 |   |-- simulation/    Shared simulation flow
 |   |-- animation/     Animation systems
 |   |-- physics/       Physics integration

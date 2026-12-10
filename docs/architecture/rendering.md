@@ -8,14 +8,17 @@ post-process behavior lives in the linked contracts.
 
 ```mermaid
 flowchart TD
-	A["Resolve renderer features"] --> B["Warmup when required"]
-	B --> D["Run animation and physics simulation"]
+	A["Resolve renderer features"] --> D["Run animation and physics simulation"]
 	D --> E["Update transforms and prepare scene packets"]
 	E --> P["Run particle simulation and prepare particle work"]
 	P --> F["Execute ordered rendering passes"]
 	F --> G["Run backend-owned post-processing"]
 	G --> H["Commit and present"]
 ```
+
+Applications can call `Renderer.warmup()` separately to prepare backend
+resources before rendering. The regular frame pipeline starts with feature
+resolution.
 
 The renderer pipeline expresses portable intent. A backend may expand one
 renderer stage into several native passes as long as the shared ordering and

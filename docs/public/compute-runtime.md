@@ -199,11 +199,13 @@ work.
 
 ### Compute workflow
 
-The following minimal job shows runtime setup, kernel creation, binding, and
-dispatch using only exports from the package entry point:
+This job writes one value to a storage buffer and reads it back after the
+dispatch completes. WebGPU derives the binding layout from the resources the
+entry point uses, so the shader must access the buffer declared in the schema.
 
 ```ts
 import {
+	BufferUsage,
 	ComputeRuntime,
 	Renderer,
 	WebGPUBackend,
@@ -211,31 +213,34 @@ import {
 } from "ignisrenderer";
 
 async function runKernel(runtime: IComputeRuntime): Promise<void> {
-	const sampler = runtime.createSampler({
-		label: "ComputeSampler",
+	const result = runtime.createBuffer({
+		size: Float32Array.BYTES_PER_ELEMENT,
+		usage: BufferUsage.Storage | BufferUsage.CopySrc,
 	});
 
 	const kernel = await runtime.createKernel({
 		label: "ComputeExample",
 		code: `
-@group(0) @binding(0) var computeSampler: sampler;
+@group(0) @binding(0) var<storage, read_write> result: f32;
 
 @compute @workgroup_size(1, 1, 1)
-fn csMain() {}
+fn csMain() {
+	result = 42.0;
+}
 `,
-		bindings: [
-			{ key: "computeSampler", binding: 0, type: "sampler" },
-		],
+		bindings: [{ key: "result", binding: 0, type: "buffer" }],
 		workgroupSize: { x: 1, y: 1, z: 1 },
 	});
 
 	const ticket = kernel.dispatch({
-		resources: { computeSampler: sampler },
+		resources: { result },
 		dispatch: { x: 1, y: 1, z: 1 },
 	});
 	await ticket.done;
-
+	const readback = await runtime.readBuffer({ buffer: result });
+	console.log(readback.toFloat32()[0]); // 42
 	kernel.destroy();
+	result.destroy();
 }
 
 const backend = new WebGPUBackend();

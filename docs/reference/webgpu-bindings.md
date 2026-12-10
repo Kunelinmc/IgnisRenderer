@@ -204,23 +204,32 @@ Custom shader depth draws retain the scene model ABI and family scene layouts.
 | Binding | Shader name | Resource contract |
 | --- | --- | --- |
 | `0` | `clusterGrid` | `ClusterGridParams` uniform buffer |
-| `1` | `clusterLights` | Read-only storage buffer |
-| `2` | `clusterHeaders` | Read-only storage buffer |
-| `3` | `clusterIndices` | Read-only storage buffer |
+| `1` | `clusterPositionRanges` | Read-only storage buffer of positions and ranges |
+| `2` | `clusterDirectionOuters` | Read-only storage buffer of directions and outer cone cosines |
+| `3` | `clusterColorInners` | Read-only storage buffer of colors and inner cone cosines |
+| `4` | `clusterAreaPayloads` | Read-only storage buffer of area light data |
+| `5` | `clusterMetadata` | Read-only storage buffer of flags and shadow indices |
+| `6` | `clusterHeaders` | Read-only storage buffer of cluster headers |
+| `7` | `clusterIndices` | Read-only storage buffer of light indices |
 
 ### Clustered Lighting Compute
 
-`clusteredLightingCull.wgsl` uses `csClear`, `csScatter`, and `csFinalize`
-compute entry points with a shared compute-specific layout. `ClusterGridParams`
-stores `maxLightsPerCluster` in its final `u32` slot so compute and fragment
-passes agree on the fixed index span for each cluster.
+`clusteredLightingCull.wgsl` shares one compute layout across both culling
+modes. Gather runs `csGather`, followed by `csResolveOverflow` when the active
+light count exceeds `maxLightsPerCluster`. Scatter runs `csClear`, `csScatter`, then
+`csFinalize`. The last `u32` in `ClusterGridParams` stores `maxLightsPerCluster`
+so compute and fragment passes agree on each cluster's index span.
 
 | Group | Binding | Shader name | Resource contract |
 | --- | --- | --- | --- |
 | `0` | `0` | `clusterParams` | `ClusterGridParams` uniform buffer |
-| `0` | `1` | `clusterLights` | Read-only storage buffer |
-| `0` | `2` | `clusterHeaders` | Read-write storage buffer |
-| `0` | `3` | `clusterIndices` | Read-write storage buffer |
+| `0` | `1` | `clusterCullData` | Read-only storage buffer of culling bounds and scores |
+| `0` | `2` | `clusterDirectionOuters` | Read-only storage buffer of directions and outer cone cosines |
+| `0` | `3` | `clusterAreaPayloads` | Read-only storage buffer of area light data |
+| `0` | `4` | `clusterMetadata` | Read-only storage buffer of flags and shadow indices |
+| `0` | `5` | `clusterHeaders` | Read-write storage buffer of cluster headers |
+| `0` | `6` | `clusterIndices` | Read-write storage buffer of light indices |
+| `0` | `7` | `clusterSliceDepths` | Read-only storage buffer of depth slice boundaries |
 | `1` | `0` | `frame` | `FrameCameraUniforms` uniform buffer through `sceneFrameBindGroupLayout` |
 | `1` | `10` | `frameLights` | Light enablement through `sceneFrameBindGroupLayout` |
 
@@ -345,9 +354,9 @@ All entries in this section are pass-local `group(0)` unless stated otherwise.
 | `taa.wgsl` | `0 currentColor` texture, `1 historyColor` texture, `2 motionDepth` texture, `3 motionHistory` texture, `4 linearSampler` sampler, `5 params` uniform, `6 outColor` write storage texture, `7 outHistory` write storage texture |
 | `hiz.wgsl` depth seed | `0 depthTex` texture, `1 outTex` write storage texture |
 | `hiz.wgsl` mip downsample | `0 srcTex` texture, `1 dstTex` write storage texture |
-| `ssr.wgsl` trace | `0 sceneColor` texture, `1 gNormalRoughMetal` texture, `2 gMotionDepth` texture, `3 hiZ` texture, `4 ssrHistory` texture, `5 motionHistory` texture, `6 linearSampler` sampler, `7 traceParams` uniform, `8 outSSR` write storage texture |
+| `ssr.wgsl` trace | `0 sceneColor` texture, `1 gNormalRoughMetal` texture, `2 gMotionDepth` texture, `3 hiZ` texture, `4 ssrHistory` texture, `5 motionHistory` texture, `6 linearSampler` sampler, `7 traceParams` uniform, `8 outSSR` write storage texture, `9 ssrMomentHistory` texture, `10 outSSRMoments` write storage texture |
 | `ssr.wgsl` trace frame group | `group(1) binding(0) frame` uniform. Runtime supplies the shared scene frame bind group. |
-| `ssr.wgsl` compose | `0 composeScene` texture, `1 composeSSR` texture, `2 composeMotionDepth` texture, `3 composeSampler` sampler, `4 composeParams` uniform, `5 composeOut` write storage texture |
+| `ssr.wgsl` compose | `0 composeScene` texture, `1 composeSSR` texture, `2 composeMotionDepth` texture, `3 composeSampler` sampler, `4 composeParams` uniform, `5 composeOut` write storage texture, `6 composePlanarReflectionMask` texture |
 | `ssrf.wgsl` trace | `0 backgroundColor` texture, `1 transmissionSurface0` texture, `2 transmissionSurface1` texture, `3 transmissionSurface2` texture, `4 opaqueMotionDepth` texture, `5 hiZ` texture, `6 linearSampler` sampler, `7 traceParams` uniform, `8 outRefraction` write storage texture, `9 opaqueNormal` texture |
 | `ssrf.wgsl` trace frame group | `group(1) binding(0) frame` uniform. Runtime supplies the shared scene frame bind group. |
 | `ssrf.wgsl` compose | `0 composeScene` texture, `1 composeRefraction` texture, `2 composeTransmissionLighting` texture, `3 composeSampler` sampler, `4 composeParams` uniform, `5 composeOut` write storage texture |

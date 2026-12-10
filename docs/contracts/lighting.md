@@ -84,7 +84,10 @@ This document defines clustered lighting, environment IBL, light probes, and ref
 ### Clustered lighting
 
 #### Options
-Clustered lighting is configured via `ClusteredLightingOptions` on `RendererFeatureFlags.clusteredLightingOptions`.
+Applications configure `renderer.features.clusteredLightingOptions` with
+`ClusteredLightingOptions`. The corresponding request field is
+`RendererFeatureRequest.clusteredLightingOptions`.
+
 - `tileSizePx` (number, optional): Tile size in pixels (must be $\ge 8$, defaults to `64`).
 - `zSlices` (number, optional): Number of depth slices (must be $\ge 1$, defaults to `24`).
 - `maxLights` (number, optional): Maximum number of active clustered lights per frame (must be $\ge 1$, defaults to `256`).
@@ -418,7 +421,12 @@ When initializing a `ReflectionProbe` or passing options to its constructor `Ref
   - If a `ReflectionProbe` is attached directly to the scene root (e.g. `scene.add(probe)`), the capture origin must resolve from the probe's own world position.
 - **Budgeting & Performance**:
   - The runtime capture executor must prioritize requested probes nearest to the active camera position first.
-  - The frame budget for probe capture updates must default to `4ms`. If a task exceeds this limit, the capture resolution must temporarily scale down using steps `1.0 -> 0.75 -> 0.5`.
+  - The capture budget must default to 4 ms. A non-deferred capture must yield
+    after reaching the budget. If one face takes more than four times the
+    budget (16 ms by default), the runtime must retry at the next available
+    resolution scale, from `1.0` to `0.75` to `0.5`.
+  - Deferred scene-view capture must yield after each face and request another
+    frame. It must skip the per-face time check for resolution changes.
   - An unfinished capture must invalidate the next frame with the non-capture-relevant `probe-capture` reason so on-demand renderers continue the task.
   - Completed reflection probe capture writeback must invalidate the scene with
     the same `probe-capture` reason. Capture progress and writeback must not
@@ -429,7 +437,9 @@ When initializing a `ReflectionProbe` or passing options to its constructor `Ref
   - Construction, scene invalidation, and elapsed time must not request a reflection probe capture implicitly.
   - Clone operations must not copy pending capture requests for reflection probes or light probes.
 - **Recursion Prevention**:
-  - During a probe capture render pass, the features `enableReflection` and `enableSSR` must be forced to `false` to avoid feedback loops.
+  - The capture view must set `enableReflection` to `false` and disable the
+    `ssr` pass with `postProcess.withPassDisabled("ssr")` to prevent feedback
+    without changing the main view.
   - Shadow mapping must reuse the main frame's shadow maps; a dedicated shadow map render pass must not be triggered for the probe.
 - **Render-target capture lifecycle**:
   - Probe capture must enqueue one renderer-owned scene-view render-target job
@@ -463,18 +473,21 @@ When initializing a `ReflectionProbe` or passing options to its constructor `Ref
 #### Backend Support Matrix
 The following table outlines features and fallback behaviors across backends:
 
-| Feature / Capability                              | WebGPU Backend                           | WebGL Backend                            | Software Backend                         |
-| :------------------------------------------------ | :--------------------------------------- | :--------------------------------------- | :--------------------------------------- |
-| **Scene capture path**                            | Render-target scene-view jobs            | Render-target scene-view jobs            | Analytical fallback                      |
-| **Scene Mesh Capture (`includeMeshes`)**          | Fully Supported (renders real geometry)  | Not Supported (falls back to analytical) | Not Supported (falls back to analytical) |
-| **Transparent Geometry (`includeTransparent`)**   | Fully Supported (renders alpha passes)   | Not Supported (falls back to analytical) | Not Supported (falls back to analytical) |
-| **Particle Simulation (`includeParticles`)**      | Fully Supported (renders active systems) | Not Supported (falls back to analytical) | Not Supported (falls back to analytical) |
-| **Shadow Reuse (`includeShadows`)**               | Fully Supported (reuses depth bounds)    | Not Supported (falls back to analytical) | Not Supported (falls back to analytical) |
-| **Environment Background (`includeEnvironment`)** | Fully Supported                          | Fully Supported (CPU-side fallback)      | Fully Supported (CPU-side fallback)      |
-| **Analytical Lights**                             | Fully Supported (if fallback active)     | Fully Supported (CPU-side fallback)      | Fully Supported (CPU-side fallback)      |
-| **Fallback CPU Rasterization**                    | Yes (applied if GPU capture fails)       | Yes (used exclusively for capture)       | Yes (used exclusively for capture)       |
+| Capture feature | WebGPU and WebGL | Software |
+| --- | --- | --- |
+| Scene capture path | Render-target scene-view jobs | Analytical fallback |
+| `includeMeshes` | Render opaque geometry | Unavailable |
+| `includeTransparent` | Include transparent packets in mesh capture | Unavailable |
+| `includeParticles` | Render active particle systems in mesh capture | Unavailable |
+| `includeShadows` | Reuse the main frame's shadows in mesh capture | Unavailable |
+| `includeEnvironment` | Include the enabled background | Include the enabled background |
+| Analytical fallback | When mesh capture is disabled, unavailable, or fails | Always |
 
-- **Analytical Fallback CPU Rasterization**: When mesh-based capture is unavailable (WebGL, Software) or fails, the engine falls back to CPU analytical approximation. The CPU fallback computes local irradiance/radiance by accumulating ambient lighting, environment background (if configured), and direct/analytical light sources (directional, point, spot, area lights) mapped to lobes.
+The runtime must use the CPU approximation when `includeMeshes` is false or
+there is no compatible capture source. If a scene-view job fails or returns
+insufficient face data, the runtime must approximate that face. The CPU path
+combines ambient light, the requested environment background, and analytical
+contributions from directional, point, spot, and area lights.
 
 ## Usage
 
@@ -714,7 +727,10 @@ probe.position.set(10, 0, -5);
 - `webgpu-point-limit`: Emitted once per logger lifecycle when WebGPU forward
   shading skips point lights beyond `MAX_POINT_LIGHTS`. Repeated frames that
   remain over budget must not emit the warning again.
-- `webgl-clustered-fragment-light-budget` / `webgpu-clustered-light-budget`: Emitted once if the active scene light count exceeds the configured `maxLights` budget.
+- `webgl-clustered-light-budget` / `webgpu-clustered-light-budget` are emitted
+  once when the active light count exceeds `maxLights`.
+- `webgl-clustered-fragment-light-budget` is emitted once when the requested
+  `maxLightsPerCluster` exceeds `MAX_CLUSTER_LIGHTS_PER_FRAGMENT`.
 - `webgl-clustered-perspective-only` / `webgpu-clustered-perspective-only`: Emitted once when clustered lighting is enabled on a non-perspective camera.
 - `webgl-clustered-invalid-depth-range`: Emitted once on the WebGL backend if the camera near/far depth range is negative, zero, or too small for log slicing.
 - `webgpu-clustered-max-lights-limit`: Emitted once on the WebGPU backend if the requested `maxLights` exceeds `1024`.
@@ -766,10 +782,13 @@ probe.position.set(10, 0, -5);
 - **`[probe-mesh-capture-unsupported]`**: This warning is logged when the active
   backend cannot execute render-target scene-view jobs and `includeMeshes` is
   `true`. SoftwareBackend uses environment and analytical-light fallback.
-- **`[probe-capture-quantum-failed]`**: Emitted when deferred target rendering,
-  readback, or result resolution rejects and the active probe task is discarded.
-- **Low-Resolution Reflections**: If captured textures appear lower than the configured resolution, verify whether runtime budget pressure is forcing the scheduler to downscale resolution to `0.75` or `0.5`.
-- **Render Loop Instability**: If reflections show recursive feedback artifacts, verify that `enableReflection` and `enableSSR` are correctly set to `false` during the capture pass.
+- `[probe-capture-quantum-failed]` reports an unhandled capture failure that
+  discards the active task. A failed face handled by the analytical fallback
+  does not trigger this diagnostic.
+- For low-resolution reflections on the non-deferred path, check whether a
+  single face exceeded four times the capture budget.
+- For recursive reflection artifacts, check that the capture view disables
+  `enableReflection` and the `ssr` post-process pass.
 - **Incorrect Projection Origin**: If reflections appear projected from the coordinate origin `[0, 0, 0]`, confirm that `scene.updateWorldMatrices()` has been executed prior to dispatching the capture stage.
 
 ## Verification

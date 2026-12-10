@@ -340,8 +340,8 @@ This document defines the lifecycle, scheduling, warmup, incremental rendering, 
 - The `render-target` dirty reason must not be capture-relevant.
 - The `probe-capture` dirty reason must cover both probe capture progress and
   completed capture writeback. It must belong to the `shading` dirty group,
-  invalidate the `geometry` pass group, force a full frame, and reset temporal
-  history without being capture-relevant.
+  force a full scene replay with `firstPass: null`, and reset temporal history.
+  It must not count as a capture-relevant scene change.
 - Scene-view and custom-pass jobs must share ordering, transaction, generation,
   and readback semantics. `Renderer` must not expose a separate custom
   render-pass registry.
@@ -653,7 +653,7 @@ This document defines the lifecycle, scheduling, warmup, incremental rendering, 
 import { Renderer, WebGPUBackend } from "ignisrenderer";
 
 const backend = new WebGPUBackend();
-console.info(`Using ${backend.id} backend`);
+console.info(`Using ${backend.profile.id} backend`);
 const renderer = new Renderer(canvas, backend, camera);
 
 await renderer.initialize();
@@ -705,7 +705,9 @@ console.info(finalOutputCoverage.reusableTileRanges);
 #### 5. Frame Coordinator Execution (Internal / Backend Implementation)
 
 ```ts
-// Inside FrameCoordinator execution loop
+import { Logger } from "../src/foundation/Logger";
+
+// Inside the FrameCoordinator execution loop
 try {
 	await backend.beginFrame(frameContext);
 	for (const pass of framePlan.backendPasses) {
@@ -717,20 +719,29 @@ try {
 	}
 	await backend.endFrame();
 } catch (error) {
-	await backend.abortFrame(error);
+	try {
+		await backend.abortFrame(error);
+	} catch (abortError) {
+		Logger.warn(`[renderer-backend-abort-failed] ${String(abortError)}`, {
+			scope: "Renderer",
+		});
+	}
 	throw error;
 }
 ```
 
-#### 6. Querying Extensions
+#### 6. Resolving the WebGPU Compute Extension
+
+Use the initialized `WebGPUBackend` from the lifecycle example. The public
+helper resolves its compute extension and throws if the source is unsupported.
 
 ```ts
-import { WEBGPU_COMPUTE_EXTENSION } from "ignisrenderer";
+import { BufferUsage, resolveWebGPUComputeFacade } from "ignisrenderer";
 
-const compute = renderer.getBackendExtension(WEBGPU_COMPUTE_EXTENSION);
-if (compute) {
-	const buffer = compute.createBuffer({ size: 1024, usage: BufferUsage.Storage });
-}
+const compute = resolveWebGPUComputeFacade(backend);
+const buffer = compute.createBuffer({ size: 1024, usage: BufferUsage.Storage });
+// Release the buffer when the application has finished using it.
+buffer.destroy();
 ```
 
 #### 7. In-Frame Command Recording and Texture Copying
@@ -893,30 +904,38 @@ bun tests/static/renderer/test_renderer_warmup_lightprobe.mjs
 - `Renderer.renderFrame() cannot run concurrently.`: returned when another frame is still active.
 - Errors from manually awaited `renderFrame()` calls must continue to reject to the caller without automatic logging by `Renderer`.
 - A failed or aborted frame must not publish a new incremental status or replace the last successful incremental stats snapshot.
-- `Renderer.initialize() cannot be called multiple times.`: triggered when `initialize` is invoked on an already initialized renderer.
+- A second call after successful initialization must reject with
+  `Renderer.initialize(): already initialized.`.
 - `RenderBackendDebugInfo.available === false`: returned before initialization, for the software backend, or when diagnostics cannot be collected. This is not an error.
-- `device-lost` event triggers warning logging with backend-supplied details.
+- WebGPU must report device loss through `Logger.error` and WebGL must report
+  context loss through `Logger.warn`. On `device-lost`, `Renderer` must reset
+  frame coordination, request a redraw, and forward the details as `devicelost`.
 - Context restoration failures must log `WebGL context restore failed` or
   throw the originating `WebGLCapabilityError`. Failed HDR capability probing
   must leave the backend lost and unpublished.
 - `beginFrame` called while a frame is active must throw an error.
-- If aborting fails, the backend must catch the error, log a critical diagnostic, and rethrow the original frame error.
+- If `abortFrame()` fails, `FrameCoordinator` must log
+  `renderer-backend-abort-failed` through `Logger.warn` and rethrow the original
+  frame error.
 - `Render backend extension "<id>" is unavailable.`: thrown when calling `requireBackendExtension` for an unsupported extension.
-- Operations on extension APIs during device loss must throw an error with the message prefix `Device lost: `.
+- During device loss, extensions must follow their retry policy. Operations
+  without a retry policy must report a descriptive error. WebGL work configured
+  with `retain-pending` may wait for context restoration.
 - `Cannot copy textures while a render or compute pass is active.` is thrown when WebGPU records `copyTextureToTexture` during an active pass.
-- `Render texture is not backed by a WebGPU texture.` is thrown when WebGPU receives a texture that is not owned by the WebGPU backend.
+- Looking up a texture owned by another backend must throw
+  `WebGPU texture is not owned by this backend.`.
 - `webgpu-oit-disabled-runtime` is logged when WebGPU OIT is enabled but the active encoder cannot record in-frame texture copies.
-- `Render target "<id>" is already registered.` is thrown for duplicate target ids.
-- `Custom render pass "<id>" is already registered.` is thrown for duplicate pass ids.
-- `Custom render pass "<id>" target "<target>" is not registered.` is thrown
-  when registering a pass before its target.
-- `Render target "<id>" is referenced by custom render pass "<pass>".` is
-  thrown when unregistering a target that is still in use.
+- The renderer assigns target and job IDs. Destroying a target must cancel
+  its jobs and reject pending tickets with `Render target "<id>" was destroyed.`.
+- `registerJob()` must throw `Recurring render-target jobs cannot request per-frame readback.`
+  when a recurring job requests readback.
 - `Render target "<id>" sampleCount must be a finite number.` is thrown for an
   invalid request. WebGL reports its backend-specific `sampleCount must be 1`
   error during frame synchronization for a normalized multisample request.
-- `Render target "<id>" cannot be read before a successful frame completes.` is thrown when readback is requested too early.
-- `software-custom-render-targets-unsupported` is logged when SoftwareBackend skips a custom render pass.
+- Before the first committed generation, `RenderTargetHandle.readColor()` must
+  reject with `Render target "<id>" has no committed generation.`.
+- With `SoftwareBackend`, `enqueueJob()` and `registerJob()` must throw
+  `Render-target jobs are unsupported by the active backend.` synchronously.
 
 ### Incremental rendering
 

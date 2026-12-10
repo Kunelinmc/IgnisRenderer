@@ -605,7 +605,7 @@ export class PhysicsSystem extends EventEmitter<PhysicsEvents> {
 	/**
 	 * Reads the last cached linear velocity for a physics body.
 	 *
-	 * @param target - Node, body handle, body id, or ECS entity id to resolve.
+	 * @param target - Node, body handle, or body ID to resolve.
 	 * @returns The cached world-space velocity, or `null` when unavailable.
 	 * @sideEffects None.
 	 */
@@ -627,7 +627,7 @@ export class PhysicsSystem extends EventEmitter<PhysicsEvents> {
 	/**
 	 * Reads the last cached angular velocity for a physics body.
 	 *
-	 * @param target - Node, body handle, body id, or ECS entity id to resolve.
+	 * @param target - Node, body handle, or body ID to resolve.
 	 * @returns The cached world-space angular velocity, or `null` when unavailable.
 	 * @sideEffects None.
 	 */
@@ -649,7 +649,7 @@ export class PhysicsSystem extends EventEmitter<PhysicsEvents> {
 	/**
 	 * Reads the last cached transform for a physics body.
 	 *
-	 * @param target - Node, body handle, body id, or ECS entity id to resolve.
+	 * @param target - Node, body handle, or body ID to resolve.
 	 * @returns The cached local body transform, or `null` when unavailable.
 	 * @sideEffects None.
 	 */
@@ -679,7 +679,7 @@ export class PhysicsSystem extends EventEmitter<PhysicsEvents> {
 	/**
 	 * Teleports or updates the transform of a physics body.
 	 *
-	 * @param target - Node, body handle, body id, or ECS entity id to resolve.
+	 * @param target - Node, body handle, or body ID to resolve.
 	 * @param transform - The target transform to apply.
 	 * @sideEffects Updates the physics engine, cached state, and node transform.
 	 */
@@ -715,7 +715,7 @@ export class PhysicsSystem extends EventEmitter<PhysicsEvents> {
 	/**
 	 * Reads the last cached sleep state for a physics body.
 	 *
-	 * @param target - Node, body handle, body id, or ECS entity id to resolve.
+	 * @param target - Node, body handle, or body ID to resolve.
 	 * @returns The cached sleep state, or `null` when unavailable.
 	 * @sideEffects None.
 	 */
@@ -770,7 +770,7 @@ export class PhysicsSystem extends EventEmitter<PhysicsEvents> {
 	/**
 	 * Changes a body's runtime rigid-body type while preserving its handles.
 	 *
-	 * @param target - Node, body handle, body id, or ECS entity id to resolve.
+	 * @param target - Node, body handle, or body ID to resolve.
 	 * @param type - New rigid-body type.
 	 * @sideEffects Updates adapter state, cached descriptor data, sleeping-island
 	 * dynamic tracking, and wakes the owning world.
@@ -802,7 +802,7 @@ export class PhysicsSystem extends EventEmitter<PhysicsEvents> {
 	/**
 	 * Updates a dynamic body's runtime mass.
 	 *
-	 * @param target - Node, body handle, body id, or ECS entity id to resolve.
+	 * @param target - Node, body handle, or body ID to resolve.
 	 * @param mass - Finite positive mass value.
 	 * @sideEffects Forwards to the adapter, updates cached descriptor data, wakes
 	 * the body, and marks the owning world dirty.
@@ -827,7 +827,7 @@ export class PhysicsSystem extends EventEmitter<PhysicsEvents> {
 	/**
 	 * Updates a body's runtime gravity scale.
 	 *
-	 * @param target - Node, body handle, body id, or ECS entity id to resolve.
+	 * @param target - Node, body handle, or body ID to resolve.
 	 * @param scale - Finite multiplier applied to world gravity.
 	 * @sideEffects Forwards to the adapter, updates cached descriptor data, wakes
 	 * the body, and marks the owning world dirty.
@@ -852,7 +852,7 @@ export class PhysicsSystem extends EventEmitter<PhysicsEvents> {
 	/**
 	 * Updates a body's runtime linear damping.
 	 *
-	 * @param target - Node, body handle, body id, or ECS entity id to resolve.
+	 * @param target - Node, body handle, or body ID to resolve.
 	 * @param value - Finite damping value clamped to zero or greater.
 	 * @sideEffects Forwards to the adapter, updates cached descriptor data, wakes
 	 * the body, and marks the owning world dirty.
@@ -878,7 +878,7 @@ export class PhysicsSystem extends EventEmitter<PhysicsEvents> {
 	/**
 	 * Updates a body's runtime angular damping.
 	 *
-	 * @param target - Node, body handle, body id, or ECS entity id to resolve.
+	 * @param target - Node, body handle, or body ID to resolve.
 	 * @param value - Finite damping value clamped to zero or greater.
 	 * @sideEffects Forwards to the adapter, updates cached descriptor data, wakes
 	 * the body, and marks the owning world dirty.
@@ -904,7 +904,7 @@ export class PhysicsSystem extends EventEmitter<PhysicsEvents> {
 	/**
 	 * Forces a body out of the cached sleeping state.
 	 *
-	 * @param target - Node, body handle, body id, or ECS entity id to resolve.
+	 * @param target - Node, body handle, or body ID to resolve.
 	 * @sideEffects Forwards to the adapter, updates cached sleep state, and marks
 	 * the owning world dirty.
 	 */

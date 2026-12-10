@@ -33,8 +33,11 @@ system. A `Renderer` is not required; you can also attach an optional
 
 `InteractionController` accepts these commonly used options:
 
-- `selectionMode`: `"single"` selects at most one node. `"multiple"` also
-  enables shift-click toggling and drag-rectangle selection.
+- `selectionMode`: in either mode, click a node or drag a rectangle from empty
+  space. For a rectangle, the default `"single"` mode keeps the first match
+  ordered by highest priority, then nearest depth, then node ID. In
+  `"multiple"` mode, Shift-click toggles a node and Shift-drag adds matches
+  to the selection.
 - `maxRayDistance`: limits how far picking rays can travel.
 - `interactables`: supplies an existing `InteractableRegistry` when several
   systems need to share registrations.
@@ -165,8 +168,9 @@ rendering work itself.
   If neither works, also check `enabled` and `hoverable`.
 - An overlapping node wins unexpectedly: compare `priority` values. Nodes with
   equal priority are ordered by hit distance, then stable node id.
-- Drag selection does not add nodes: use `selectionMode: "multiple"` and make
-  sure the drag rectangle spans at least a few viewport pixels.
+- Drag selection replaces the current selection: use `selectionMode: "multiple"`
+  and hold Shift when releasing the pointer to add matches. Start in empty
+  space and drag at least two viewport pixels along each axis.
 - State changes but the display does not: request or render another frame in
   your application.
 

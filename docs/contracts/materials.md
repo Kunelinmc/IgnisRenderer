@@ -311,6 +311,7 @@ const rgba = readback.toRGBAFloat32();
 ```ts
 import { GLTFLoader } from "../src/loaders/GLTFLoader";
 import { Texture } from "../src/core/Texture";
+import { PBRMaterial } from "../src/materials/PBRMaterial";
 
 const loader = new GLTFLoader();
 const iridescenceTexture = new Texture({
@@ -345,6 +346,7 @@ const [material] = loader.parseMaterials(
 	[iridescenceTexture, thicknessTexture]
 );
 
+if (!(material instanceof PBRMaterial)) throw new Error("Expected a PBR material.");
 console.assert(material.iridescenceMap?.colorSpace === "Linear");
 console.assert(material.iridescenceThicknessMap?.colorSpace === "Linear");
 ```
@@ -352,6 +354,7 @@ console.assert(material.iridescenceThicknessMap?.colorSpace === "Linear");
 ```ts
 import { GLTFLoader } from "../src/loaders/GLTFLoader";
 import { Texture } from "../src/core/Texture";
+import { PBRMaterial } from "../src/materials/PBRMaterial";
 
 const loader = new GLTFLoader();
 const anisotropyTexture = new Texture({
@@ -378,6 +381,7 @@ const [material] = loader.parseMaterials(
 	[anisotropyTexture]
 );
 
+if (!(material instanceof PBRMaterial)) throw new Error("Expected a PBR material.");
 console.assert(material.anisotropyStrength === 0.8);
 console.assert(material.anisotropyMap?.colorSpace === "Linear");
 ```

@@ -62,9 +62,9 @@ This also applies to depth draws and double-sided face classification.
     - `EXT_color_buffer_float` must be available.
     - scene, post-process, and OIT framebuffers must be complete.
 - When active, transparent packets must be partitioned:
-  - `materialUsesTransmission(packet.material) === true`:
+  - `materialUsesTransmission(packet.submission.material.effective) === true`:
     route to legacy transmission path.
-  - In `WebGLBackend`, `packet.material instanceof ShaderMaterial`:
+  - In `WebGLBackend`, `packet.submission.material.effective instanceof ShaderMaterial`:
     route to legacy transparent path.
   - otherwise:
     route to OIT path.
@@ -577,11 +577,12 @@ bun tests/static/webgpu/test_webgpu_frame_executor_targets_msaa.mjs
 Use this workflow with `SoftwareBackend`. WebGPU and WebGL do not apply decals.
 
 ```ts
-import { Decal, PBRMaterial, TextureLoader } from "ignis-renderer";
+import { Decal, PBRMaterial, TextureLoader } from "ignisrenderer";
 
+const loader = new TextureLoader();
 const material = new PBRMaterial({
-	albedoMap: await TextureLoader.load("paint.png"),
-	normalMap: await TextureLoader.load("paint-normal.png"),
+	albedoMap: await loader.load("paint.png"),
+	normalMap: await loader.load("paint-normal.png"),
 	roughness: 0.8,
 });
 

@@ -1256,7 +1256,14 @@ const layout = new StructuredBufferLayout(
 	"uniform"
 );
 
-const packer = createStructuredBufferPacker({
+type MaterialInput = {
+	material: {
+		baseColorFactor: [number, number, number, number];
+		textureSlots: { transformA: [number, number, number, number] }[];
+	};
+};
+
+const packer = createStructuredBufferPacker<MaterialInput, "float32Array">({
 	label: "ExampleMaterialCommonUniforms",
 	layout,
 	output: "float32Array",

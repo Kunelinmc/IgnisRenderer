@@ -91,8 +91,11 @@ function createRuntime(source: WebGPUComputeFacadeSource): IComputeRuntime {
 
 async function run(runtime: IComputeRuntime): Promise<void> {
 	const kernel = await runtime.createKernel({
-		code: "@compute @workgroup_size(1) fn csMain() {}",
-		bindings: [{ key: "params", binding: 0, type: "buffer" }],
+		code: `
+@group(0) @binding(0) var<storage, read_write> result: f32;
+@compute @workgroup_size(1) fn csMain() { result = 42.0; }
+`,
+		bindings: [{ key: "result", binding: 0, type: "buffer" }],
 		workgroupSize: { x: 1 },
 	});
 	kernel.destroy();

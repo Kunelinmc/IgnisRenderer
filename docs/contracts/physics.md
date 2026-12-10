@@ -38,7 +38,8 @@ This document defines physics runtime control, collision filtering, mesh collide
 
 Contract rules:
 
-- `target` must be one of `Node | PhysicsBodyHandle | string (bodyId)`.
+- `rebuildColliders(target)` must receive a `Node` or `PhysicsBodyHandle`.
+  The other body operations listed above also accept a string body ID.
 - `target` must resolve to an existing body in an existing world, otherwise the
 call must throw.
 - All vector inputs (`velocity`, `force`, `torque`, `impulse`) must be passed in

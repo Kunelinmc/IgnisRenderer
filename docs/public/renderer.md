@@ -25,10 +25,9 @@ Each backend instance belongs to one `Renderer` for its entire lifetime. Create
 a new backend instance when creating another renderer, even after the first
 renderer has been destroyed.
 
-`Renderer` creates a default `Scene` and `Camera` when they are not supplied.
-Applications can use these defaults through `renderer.scene` and
-`renderer.camera`, or bind their own objects with `setScene()` and
-`setCamera()`.
+`Renderer` creates a default `Scene` and, if you omit the initial camera, a
+default `Camera`. Read them through `renderer.scene` and `renderer.camera`, or
+bind your own objects with `setScene()` and `setCamera()`.
 
 For unlit rendering, use `UnlitMaterial` or set a material's `shading` to
 `ShadingModel.Unlit`. Both are exported from the package root.
@@ -49,15 +48,19 @@ be treated as a replacement for probes, baked lighting, or path tracing.
 
 #### Creating a renderer
 
-Construct `Renderer` with one options object:
+Use `new Renderer(canvas, backend, camera?, options?)`. The first two arguments
+are required. Pass `null` for `camera` to use the default camera with custom
+options.
 
 - `canvas`: the `HTMLCanvasElement` that receives rendered output.
 - `backend`: a new backend instance dedicated to this renderer.
 - `camera`: an optional initial `Camera`. If it has no parent, the renderer
   adds it to the default scene.
-- `displayOutput`: optional display settings. SDR is the default. Use
-	`mode: "auto"` to activate HDR only when the selected backend, current browser,
-	and display support it, or `mode: "hdr"` to request HDR with observable fallback.
+- `options.displayOutput`: optional display settings. SDR is the default. Use
+  `mode: "auto"` to activate HDR when the backend, browser, and display support
+  it, or `mode: "hdr"` to request HDR with observable fallback.
+- `options.transparentOutput`: set to `true` for a premultiplied-alpha canvas.
+  The default is opaque.
 
 Call `initialize()` before performing optional setup that needs an initialized
 graphics device. Although the first `renderFrame()` can initialize the renderer
@@ -68,8 +71,10 @@ automatically, explicit initialization makes startup failures easier to handle.
 Read the active objects from `renderer.scene` and `renderer.camera`.
 
 Use `setScene(scene)` to switch scenes and `setCamera(camera)` to switch the
-active view. The active camera must belong to the active scene. When replacing
-both, add the camera to the new scene before binding the scene and camera.
+active view. Each call checks that the active camera belongs to the active
+scene. To replace both, add the new camera to the current scene, call
+`setCamera(newCamera)`, move that camera to the new scene, then call
+`setScene(newScene)` before rendering again.
 
 `Camera.inverseViewMatrix` and `inverseProjectionMatrix` compute inverses of
 the current camera matrices on every access, including after matrix replacement
@@ -98,7 +103,7 @@ rendered or skipped because an on-demand renderer was already clean:
 
 ```ts
 const result = await renderer.renderFrame(performance.now());
-if (!result.rendered) {
+if (result.rendered === false) {
 	console.log(result.reason);
 }
 ```
