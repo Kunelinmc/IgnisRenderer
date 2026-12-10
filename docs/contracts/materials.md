@@ -8,6 +8,7 @@ and depth-write behavior shared by rendering backends.
 ### Built-in shading models
 
 - `ShadingModel` must expose `Flat`, `Phong`, `PBR`, and `Unlit`.
+- `FlatMaterial` must select `ShadingModel.Flat` and set `type` to `"Flat"`.
 - Applications requiring Blinn-Phong shading should use `PhongMaterial`.
 - `ShadingModel.Unlit` must select unlit shading even for `PBRMaterial`.
   Backend material resolution must preserve that material's linear `albedo`

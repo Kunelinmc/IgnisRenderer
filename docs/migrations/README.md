@@ -503,6 +503,12 @@ custom render-target readback.
 
 ## Material Shading
 
+Rename `BasicMaterial` imports and constructor calls to `FlatMaterial`.
+For direct material-module imports, rename the module to `FlatMaterial` and
+the parameter type to `FlatMaterialParams`. Update checks for the built-in
+`type` value from `"Basic"` to `"Flat"`, including checks on `Material`
+instances constructed without an explicit `type`.
+
 Replace removed vertex-lit material instances with `PhongMaterial`. The
 `diffuse`, `specular`, `ambient`, and `shininess` parameters remain supported.
 Use `ShadingModel.Phong` for generic material authoring and `LitShader` with

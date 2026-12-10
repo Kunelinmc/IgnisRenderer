@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import { Texture } from "../../../src/core/Texture.ts";
 import {
 	AlphaMode,
-	BasicMaterial,
 	PBRMaterial,
 	UnlitMaterial,
 } from "../../../src/materials/index.ts";
-import { ShadingModel } from "../../../src/index.ts";
+import { FlatMaterial, ShadingModel } from "../../../src/index.ts";
 import { SoftwareMaterialRuntime } from "../../../src/backends/software/SoftwareMaterialRuntime.ts";
 import { sampleSoftwareTextureMap } from "../../../src/shaders/software/textureSampling.ts";
 
@@ -120,7 +119,7 @@ function testPBREmissiveRadianceCanExceedOne() {
 
 function testDepthWriteReflectsTransparentPassAndMaterialState() {
 	const runtime = new SoftwareMaterialRuntime();
-	const material = new BasicMaterial({
+	const material = new FlatMaterial({
 		diffuse: { r: 255, g: 255, b: 255 },
 		depthWrite: true,
 	});
@@ -160,7 +159,7 @@ function testAlphaMaskUsesSharedTextureSampling() {
 	texture.wrapS = "Clamp";
 	texture.wrapT = "Clamp";
 	texture.offset.x = 0.25;
-	const material = new BasicMaterial({
+	const material = new FlatMaterial({
 		alphaMode: AlphaMode.Mask,
 		opacity: 0.5,
 		map: texture,

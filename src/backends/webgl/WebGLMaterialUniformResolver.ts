@@ -263,16 +263,15 @@ export function resolveMaterialUniforms(material: Material): MaterialUniformStat
 		anisotropyMap = pbr.anisotropyMap ?? null;
 		anisotropyMapUV = resolveUVSet(pbr.anisotropyMapUV);
 	} else if (isWebGLLegacyMaterial(material)) {
-		const basic = material;
-		const diffuse = basic.diffuse ?? { r: 255, g: 255, b: 255 };
+		const diffuse = material.diffuse ?? { r: 255, g: 255, b: 255 };
 		baseColor = [
 			sRGBToLinear(clamp((diffuse.r ?? 255) / 255, 0, 1)),
 			sRGBToLinear(clamp((diffuse.g ?? 255) / 255, 0, 1)),
 			sRGBToLinear(clamp((diffuse.b ?? 255) / 255, 0, 1)),
 		];
-		const emissiveColor = basic.emissive;
+		const emissiveColor = material.emissive;
 		if (emissiveColor) {
-			const emissiveIntensity = clamp(basic.emissiveIntensity ?? 1, 0, 64);
+			const emissiveIntensity = clamp(material.emissiveIntensity ?? 1, 0, 64);
 			emissive = [
 				sRGBToLinear(clamp((emissiveColor.r ?? 0) / 255, 0, 1)) *
 					emissiveIntensity,
@@ -282,14 +281,14 @@ export function resolveMaterialUniforms(material: Material): MaterialUniformStat
 					emissiveIntensity,
 			];
 		}
-		shininess = Math.max(0, basic.shininess ?? 32);
-		const legacySpecular = basic.specular ?? { r: 56, g: 56, b: 56 };
+		shininess = Math.max(0, material.shininess ?? 32);
+		const legacySpecular = material.specular ?? { r: 56, g: 56, b: 56 };
 		specularColor = [
 			sRGBToLinear(clamp((legacySpecular.r ?? 56) / 255, 0, 1)),
 			sRGBToLinear(clamp((legacySpecular.g ?? 56) / 255, 0, 1)),
 			sRGBToLinear(clamp((legacySpecular.b ?? 56) / 255, 0, 1)),
 		];
-		const legacyAmbient = basic.ambient ?? { r: 0, g: 0, b: 0 };
+		const legacyAmbient = material.ambient ?? { r: 0, g: 0, b: 0 };
 		phongAmbient = [
 			sRGBToLinear(clamp((legacyAmbient.r ?? 0) / 255, 0, 1)),
 			sRGBToLinear(clamp((legacyAmbient.g ?? 0) / 255, 0, 1)),

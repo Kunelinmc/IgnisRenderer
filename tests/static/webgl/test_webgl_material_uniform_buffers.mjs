@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { webglSceneShader } from "../../../src/shaders/webgl/sources.ts";
 import { Texture } from "../../../src/core/Texture.ts";
-import { BasicMaterial } from "../../../src/materials/BasicMaterial.ts";
+import { FlatMaterial } from "../../../src/materials/FlatMaterial.ts";
 import { Material, ShadingModel } from "../../../src/materials/Material.ts";
 import { PBRMaterial } from "../../../src/materials/PBRMaterial.ts";
 import { PhongMaterial } from "../../../src/materials/PhongMaterial.ts";
@@ -34,7 +34,10 @@ import {
 function testMaterialFamiliesAreSeparated() {
 	assert.equal(resolveWebGLMaterialState(new PBRMaterial()).shadingFamily, "pbr");
 	assert.equal(resolveWebGLMaterialState(new PhongMaterial()).shadingFamily, "phong");
-	assert.equal(resolveWebGLMaterialState(new BasicMaterial()).shadingFamily, "flat");
+	const flat = new FlatMaterial();
+	assert.equal(flat.type, "Flat");
+	assert.equal(new Material().type, flat.type);
+	assert.equal(resolveWebGLMaterialState(flat).shadingFamily, "flat");
 	const unlit = resolveWebGLMaterialState(new UnlitMaterial());
 	assert.equal(unlit.shadingFamily, "unlit");
 	assert.equal(unlit.lighting, null);

@@ -1,5 +1,5 @@
 export * from "./Material";
-export * from "./BasicMaterial";
+export * from "./FlatMaterial";
 export * from "./PhongMaterial";
 export * from "./UnlitMaterial";
 export * from "./PBRMaterial";

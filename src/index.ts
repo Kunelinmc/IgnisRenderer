@@ -303,7 +303,7 @@ export {
 export {
 	Material,
 	ShadingModel,
-	BasicMaterial,
+	FlatMaterial,
 	PhongMaterial,
 	UnlitMaterial,
 	PBRMaterial,

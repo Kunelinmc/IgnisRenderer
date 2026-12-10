@@ -70,7 +70,7 @@ export class Material {
 
 	constructor(params: MaterialParams = {}) {
 		this.name = params.name ?? "Untitled";
-		this.type = params.type ?? "Basic";
+		this.type = params.type ?? "Flat";
 		this.shading = params.shading ?? ShadingModel.Flat;
 		this.opacity = params.opacity ?? 1;
 		this.doubleSided = params.doubleSided ?? false;
