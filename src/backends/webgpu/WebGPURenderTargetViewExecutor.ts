@@ -53,7 +53,6 @@ export class WebGPURenderTargetViewExecutor {
 			const frameResources = scope.prepare(context, {
 				sceneTargetMode: "color",
 				framePackets: packets,
-				temporalStateMode: "disabled",
 			});
 			await this._resources.buildClusteredLighting(encoder, frameResources);
 			const depth = target.depth?.texture ?? this._getScratchDepth(target);

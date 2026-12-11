@@ -79,11 +79,12 @@ const webgpuFrameBindingSource = readFileSync(
 	"utf8",
 );
 assert.equal(
-	webgpuFrameBindingSource.includes("TemporalFrameState"),
+	webgpuFrameBindingSource.includes("temporalCamera"),
 	true,
-	"WebGPU frame bindings must reuse the cross-backend temporal transaction",
+	"WebGPU frame bindings must consume renderer-owned FrameContext.temporalCamera",
 );
 for (const forbidden of [
+	"TemporalFrameState",
 	"TemporalJitterState",
 	"TemporalJitterCheckpoint",
 	"_temporalCheckpoint",

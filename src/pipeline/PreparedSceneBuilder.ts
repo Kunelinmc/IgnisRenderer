@@ -454,6 +454,7 @@ export class PreparedSceneBuilder {
 		return {
 			...source,
 			camera,
+			temporalCamera: undefined,
 			opaquePackets,
 			transparentPackets,
 			reflectivePackets,

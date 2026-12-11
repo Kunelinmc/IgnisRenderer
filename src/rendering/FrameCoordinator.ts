@@ -1,10 +1,11 @@
-import { Camera } from "../cameras/Camera";
+import { Camera, CameraType } from "../cameras/Camera";
 import {
 	LightProbe,
 	LightType,
 	ReflectionProbe,
 } from "../lights";
 import { Matrix4 } from "../maths/Matrix4";
+import { computeHaltonJitterNDC } from "../maths/Misc";
 import { SH } from "../maths/SH";
 import { Scene } from "../core/Scene";
 import { Logger } from "../foundation/Logger";
@@ -19,6 +20,7 @@ import {
 import {
 	hasPostProcessExecutionPasses,
 	PostProcessPassRegistry,
+	resolvePostProcessFrameRequirements,
 	type ResolvedPostProcessState,
 } from "../postprocess";
 import {
@@ -45,6 +47,7 @@ import { refreshReflectionProbeCaches } from "../lights/runtime/reflectionProbeR
 import {
 	type FrameContext,
 	type FramePassStage,
+	type FrameTemporalCamera,
 } from "../pipeline/types";
 import { RenderPipelineRegistry } from "../pipeline/RenderPipelineRegistry";
 import { resolveFramePassRequirements } from "../pipeline/FramePassRequirements";
@@ -170,6 +173,11 @@ interface RenderSceneFrameState {
 	initialFullFrameTiles: DirtyTileCoverage;
 	incrementalFrameContext: IncrementalFrameContext;
 	incrementalStartStageIndex: number;
+	pendingTemporalCamera: {
+		frameIndex: number;
+		jitter: [number, number];
+		viewProjection: Matrix4;
+	} | null;
 }
 
 export class FrameCoordinator {
@@ -181,6 +189,9 @@ export class FrameCoordinator {
 	private readonly _shadowPlannerState = ShadowPlanner.createState();
 	private _probeRenderTarget: { size: number; handle: RenderTargetHandle } | null = null;
 	private readonly _stageExecutors: Map<string, RendererStageExecutor>;
+	private _temporalJitterFrameIndex = 0;
+	private _temporalPreviousJitter: [number, number] = [0, 0];
+	private _temporalPreviousViewProjection: Matrix4 | null = null;
 
 	constructor(backend: IRenderBackend) {
 		this._backend = backend;
@@ -193,6 +204,9 @@ export class FrameCoordinator {
 	public reset(): void {
 		this._preparedSceneCache.reset();
 		this._occlusionCullingController.reset();
+		this._temporalJitterFrameIndex = 0;
+		this._temporalPreviousJitter = [0, 0];
+		this._temporalPreviousViewProjection = null;
 	}
 
 	public async warmup(
@@ -249,6 +263,13 @@ export class FrameCoordinator {
 			if (state.frameStarted) {
 				await this._backend.endFrame();
 				state.frameStarted = false;
+			}
+			if (state.pendingTemporalCamera) {
+				this._temporalJitterFrameIndex = state.pendingTemporalCamera.frameIndex;
+				this._temporalPreviousJitter = state.pendingTemporalCamera.jitter;
+				this._temporalPreviousViewProjection =
+					state.pendingTemporalCamera.viewProjection;
+				state.pendingTemporalCamera = null;
 			}
 			if (state.context?.renderTargetJobs) {
 				await delegate.renderTargets.commitFrame(state.context.renderTargetJobs);
@@ -366,6 +387,7 @@ export class FrameCoordinator {
 			initialFullFrameTiles,
 			incrementalFrameContext,
 			incrementalStartStageIndex: -1,
+			pendingTemporalCamera: null,
 		};
 	}
 
@@ -543,6 +565,49 @@ export class FrameCoordinator {
 			state.incrementalFrameContext,
 		);
 		const capabilities = this._backend.profile.capabilities;
+		const frameRequirements = capabilities.postProcess
+			? resolvePostProcessFrameRequirements(state.resolvedPostProcess, {
+				backend: this._backend.profile.id,
+				frameContext: context,
+			})
+			: {};
+		const resetHistory = state.incrementalFrameContext.temporalHistoryReset;
+		const baseIndex = resetHistory ? 0 : this._temporalJitterFrameIndex;
+		const prevJitter: [number, number] = resetHistory
+			? [0, 0]
+			: this._temporalPreviousJitter;
+		const prevViewProjection = resetHistory
+			? null
+			: this._temporalPreviousViewProjection;
+		const jitterReq = frameRequirements.cameraJitter;
+		const width = context.attachments.width;
+		const height = context.attachments.height;
+		const jitterEnabled =
+			!!jitterReq &&
+			state.frame.camera.type !== CameraType.Orthographic &&
+			width > 0 &&
+			height > 0;
+		const currentJitter: [number, number] = jitterEnabled
+			? computeHaltonJitterNDC(baseIndex, width, height, jitterReq.scale)
+			: [0, 0];
+		const temporalCamera: FrameTemporalCamera = {
+			jitterCurrentPrev: jitterEnabled
+				? [currentJitter[0], currentJitter[1], prevJitter[0], prevJitter[1]]
+				: [0, 0, 0, 0],
+			previousViewProjection: prevViewProjection,
+		};
+		state.pendingTemporalCamera = {
+			frameIndex: jitterEnabled ? baseIndex + 1 : 0,
+			jitter: currentJitter,
+			viewProjection: state.frame.camera.viewProjectionMatrix.clone(),
+		};
+		const contextWithTemporal: FrameContext = {
+			...context,
+			scene: {
+				...context.scene,
+				temporalCamera,
+			},
+		};
 		const requirements = resolveFramePassRequirements({
 			frame: state.frame,
 			features: state.resolved,
@@ -554,11 +619,11 @@ export class FrameCoordinator {
 				capabilities.postProcess &&
 				hasPostProcessExecutionPasses(state.resolvedPostProcess, {
 					backend: this._backend.profile.id,
-					frameContext: context,
+					frameContext: contextWithTemporal,
 				}),
 		});
 		state.context = {
-			...context,
+			...contextWithTemporal,
 			framePlan: delegate.pipeline.createFramePlan({
 				stageOrder: state.stageOrder,
 				frame: state.frame,
@@ -569,7 +634,7 @@ export class FrameCoordinator {
 				backendType: this._backend.profile.id,
 				backendCapabilities: this._backend.profile.capabilities,
 				incremental: state.incrementalFrameContext,
-				frameContext: context,
+				frameContext: contextWithTemporal,
 				incrementalStartStageIndex: state.incrementalStartStageIndex,
 			}),
 		};

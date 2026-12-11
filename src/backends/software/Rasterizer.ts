@@ -18,7 +18,7 @@ import {
 } from "../../maths/types";
 import type { Texture } from "../../core/Texture";
 import type { SoftwareShadowRenderTarget } from "./SoftwareShadowContracts";
-import type { TemporalJitterFrameState } from "../cross/TemporalJitterState";
+import type { SoftwareTemporalRenderState } from "./SoftwareTemporalRenderState";
 import { SoftwareTriangleInterpolator } from "./Interpolator";
 import {
 	SoftwareMaterialRuntime,
@@ -81,7 +81,7 @@ export interface RasterizerContext {
 	} | null;
 	normalBuffer?: Float32Array | null;
 	motionBuffer?: Float32Array | null;
-	temporal?: TemporalJitterFrameState & {
+	temporal?: Pick<SoftwareTemporalRenderState, "currentJitter" | "previousJitter"> & {
 		previousViewProjection: Matrix4 | null;
 	};
 	camera: {

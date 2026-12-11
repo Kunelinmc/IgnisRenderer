@@ -7,6 +7,7 @@ import {
 	PostProcessPassRegistry,
 	PostProcessPlanner,
 	hasPostProcessExecutionPasses,
+	resolvePostProcessFrameRequirements,
 } from "../../../src/postprocess/index.ts";
 import { createPostProcessTestImplementations } from "../../helpers/postprocess.mjs";
 
@@ -22,6 +23,7 @@ class TestPass extends PostProcessPass {
 		schedule,
 		declaration,
 		describe,
+		frameRequirements,
 		implementation = true,
 		alphaContract,
 	}) {
@@ -38,6 +40,11 @@ class TestPass extends PostProcessPass {
 				}),
 			} : {},
 		});
+		this._frameRequirements = frameRequirements;
+	}
+
+	resolveFrameRequirements() {
+		return this._frameRequirements;
 	}
 }
 
@@ -388,17 +395,18 @@ for (const [id, declaration] of [
 	for (const id of ["jitter-a", "jitter-b"]) {
 		registry.registerPass(new TestPass({
 			id,
-			declaration: {
-				color: COLOR,
-				frameRequirements: {
-					cameraJitter: { sequence: "halton-2-3", scale: 1 },
-				},
+			declaration: { color: COLOR },
+			frameRequirements: {
+				cameraJitter: { sequence: "halton-2-3", scale: 1 },
 			},
 		}));
 	}
-	assert.deepEqual(plan(registry).result.frameRequirements, {
-		cameraJitter: { sequence: "halton-2-3", scale: 1 },
-	});
+	assert.deepEqual(
+		resolvePostProcessFrameRequirements(registry.createSnapshot("software"), {
+			backend: "software",
+		}),
+		{ cameraJitter: { sequence: "halton-2-3", scale: 1 } },
+	);
 }
 
 {
@@ -406,16 +414,17 @@ for (const [id, declaration] of [
 	for (const [id, scale] of [["jitter-a", 1], ["jitter-b", 0.5]]) {
 		registry.registerPass(new TestPass({
 			id,
-			declaration: {
-				color: COLOR,
-				frameRequirements: {
-					cameraJitter: { sequence: "halton-2-3", scale },
-				},
+			declaration: { color: COLOR },
+			frameRequirements: {
+				cameraJitter: { sequence: "halton-2-3", scale },
 			},
 		}));
 	}
 	assert.throws(
-		() => plan(registry),
+		() =>
+			resolvePostProcessFrameRequirements(registry.createSnapshot("software"), {
+				backend: "software",
+			}),
 		(error) => /jitter-a/.test(error.message) && /jitter-b/.test(error.message),
 	);
 }
@@ -423,16 +432,19 @@ for (const [id, declaration] of [
 {
 	const registry = new PostProcessPassRegistry();
 	registry.registerPass(new TestPass({
-		id: "ineligible-jitter",
-		declaration: {
-			color: COLOR,
-			gBuffer: [{ semantic: "motion", ...READ }],
-			frameRequirements: {
-				cameraJitter: { sequence: "halton-2-3", scale: 1 },
-			},
+		id: "unsupported-jitter",
+		declaration: { color: COLOR },
+		implementation: false,
+		frameRequirements: {
+			cameraJitter: { sequence: "halton-2-3", scale: 1 },
 		},
 	}));
-	assert.deepEqual(plan(registry).result.frameRequirements, {});
+	assert.deepEqual(
+		resolvePostProcessFrameRequirements(registry.createSnapshot("software"), {
+			backend: "software",
+		}),
+		{},
+	);
 }
 
 testImplementations.destroy();

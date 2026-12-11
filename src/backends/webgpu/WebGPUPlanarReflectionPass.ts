@@ -159,7 +159,6 @@ export class WebGPUPlanarReflectionPass {
 				const frameResources = targets.scope.prepare(captureContext, {
 					sceneTargetMode: "color",
 					framePackets,
-					temporalStateMode: "disabled",
 				});
 				const encoder = this._backend.createCommandEncoder();
 				await this._resources.buildClusteredLighting(encoder, frameResources);
@@ -320,7 +319,6 @@ export class WebGPUPlanarReflectionPass {
 			const frameResources = scope.prepare(context, {
 				sceneTargetMode: "color",
 				framePackets,
-				temporalStateMode: "disabled",
 			});
 			if (
 				context.scene.environment.backgroundEnabled &&

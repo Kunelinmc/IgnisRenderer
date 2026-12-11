@@ -199,14 +199,10 @@ export class WebGPUFrameGraphModuleRegistry {
 	public sealFrame(
 		context: FrameContext,
 		targets: WebGPUFrameTargetView,
-	): FramePreparationRequirements {
-		const requirements = this._modules
-			.map((module) => module.sealFrame?.(context, targets) ?? null)
-			.filter((value): value is FramePreparationRequirements => value !== null);
-		if (requirements.length > 1) {
-			throw new Error("Multiple WebGPU frame modules published preparation requirements.");
+	): void {
+		for (const module of this._modules) {
+			module.sealFrame?.(context, targets);
 		}
-		return requirements[0] ?? {};
 	}
 
 	public async executeComposedStage(

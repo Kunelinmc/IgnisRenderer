@@ -1,5 +1,4 @@
 import type { FrameContext, FramePass } from "../../../pipeline/types";
-import type { FramePreparationRequirements } from "../../../pipeline/FrameRequirements";
 import type { PostProcessColorDomain } from "../../../postprocess/PostProcessPass";
 import type { WebGLSceneRuntime } from "../WebGLSceneRuntime";
 import type { WebGLShadowRuntime } from "../WebGLShadowRuntime";
@@ -18,10 +17,6 @@ import type {
  */
 export interface WebGLFrameLifecycleCoordinator {
 	beginFrame(context: FrameContext, materialGBufferRequested: boolean): void;
-	beginTemporalFrame(
-		context: FrameContext,
-		frameRequirements: FramePreparationRequirements,
-	): void;
 	finishFrame(): void;
 	abortFrame(): void;
 	hasCustomRenderPass(pass: FramePass, context: FrameContext): boolean;
@@ -71,13 +66,6 @@ export class WebGLFrameNodeAdapter {
 		materialGBufferRequested: boolean,
 	): void {
 		this._lifecycle.beginFrame(context, materialGBufferRequested);
-	}
-
-	public beginTemporalFrame(
-		context: FrameContext,
-		frameRequirements: FramePreparationRequirements,
-	): void {
-		this._lifecycle.beginTemporalFrame(context, frameRequirements);
 	}
 
 	public finishFrame(): void {

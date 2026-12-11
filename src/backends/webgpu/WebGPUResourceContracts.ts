@@ -30,12 +30,10 @@ import type {
 	WebGPUSceneTargetMode,
 	WebGPUTransparentPipelineMode,
 } from "./WebGPUScenePassDescriptors";
-import type { WebGPUTemporalStateMode } from "./WebGPUFrameBindingCache";
 import type {
 	JointMatrixMap,
 	MorphWeightMap,
 } from "../../simulation/animation/types";
-import type { FramePreparationRequirements } from "../../pipeline/FrameRequirements";
 import type { ParticleBlendMode } from "../../particles";
 import type { WebGPUMaterialPipelineState } from "./WebGPUMaterialPipelineResolver";
 
@@ -190,8 +188,6 @@ export interface WebGPUParticleRenderOptions {
 export interface WebGPUFrameScopePrepareOptions {
 	readonly sceneTargetMode: WebGPUSceneTargetMode;
 	readonly framePackets: PreparedFramePacketSet;
-	readonly temporalStateMode?: WebGPUTemporalStateMode;
-	readonly frameRequirements?: FramePreparationRequirements;
 }
 
 /**

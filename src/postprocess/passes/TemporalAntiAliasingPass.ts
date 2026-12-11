@@ -307,7 +307,6 @@ export class SoftwareTemporalAntiAliasingImplementation
 	public describeExecution(request: PostProcessPassResolveRequest<ResolvedTAAOptions>) {
 		return {
 			...SOFTWARE_IN_PLACE_EXECUTION,
-			frameRequirements: createTAAFrameRequirements(request.options),
 			gBuffer: [{ semantic: "motion", ...POST_PROCESS_CPU_READ }],
 			histories: TAA_HISTORY_DESCRIPTORS.map((descriptor) => ({
 				descriptor,
@@ -495,7 +494,6 @@ export class WebGPUTemporalAntiAliasingImplementation
 	public describeExecution(request: PostProcessPassResolveRequest<ResolvedTAAOptions>) {
 		return {
 			...WEBGPU_VERSIONED_EXECUTION,
-			frameRequirements: createTAAFrameRequirements(request.options),
 			gBuffer: [{ semantic: "motion", ...POST_PROCESS_SAMPLED_READ }],
 			histories: TAA_HISTORY_DESCRIPTORS.map((descriptor) => ({
 				descriptor,
@@ -671,7 +669,6 @@ export class WebGLTemporalAntiAliasingImplementation
 	public describeExecution(request: PostProcessPassResolveRequest<ResolvedTAAOptions>) {
 		return {
 			...WEBGL_VERSIONED_EXECUTION,
-			frameRequirements: createTAAFrameRequirements(request.options),
 			gBuffer: [{ semantic: "motion", ...POST_PROCESS_SAMPLED_READ }],
 			histories: TAA_HISTORY_DESCRIPTORS.map((descriptor) => ({
 				descriptor,
@@ -924,6 +921,12 @@ export class TemporalAntiAliasingPass extends PostProcessPass<
 
 	public override normalizeOptions(): ResolvedTAAOptions {
 		return resolveTAAOptions(this.getRawOptions());
+	}
+
+	public override resolveFrameRequirements(
+		request: PostProcessPassResolveRequest<ResolvedTAAOptions>
+	): FramePreparationRequirements {
+		return createTAAFrameRequirements(request.options);
 	}
 
 }

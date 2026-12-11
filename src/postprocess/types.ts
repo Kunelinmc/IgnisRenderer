@@ -184,8 +184,6 @@ export interface PostProcessExecutionDeclaration {
 	readonly histories?: readonly PostProcessHistoryDeclaration[];
 	readonly transients?: readonly PostProcessTransientDeclaration[];
 	readonly shared?: readonly PostProcessSharedResourceDeclaration[];
-	/** Generic pre-scene effects required before this implementation executes. */
-	readonly frameRequirements?: FramePreparationRequirements;
 }
 
 export interface PostProcessNativeHistorySlot<TResource> {

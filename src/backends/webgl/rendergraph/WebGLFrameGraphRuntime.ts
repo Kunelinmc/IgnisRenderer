@@ -10,7 +10,6 @@ import type {
 } from "../../../postprocess/BackendPostProcessRuntime";
 import type { PostProcessDeclarationPlan } from "../../../postprocess/PostProcessPlanner";
 import type { PostProcessColorDomain } from "../../../postprocess/PostProcessPass";
-import type { FramePreparationRequirements } from "../../../pipeline/FrameRequirements";
 import type {
 	RenderGraphDiagnostic,
 	RenderGraphResourceDescriptor,
@@ -43,10 +42,6 @@ const WEBGL_MATERIAL_GBUFFER_SEMANTICS = new Set([
 
 export interface WebGLFrameExecutionFacade extends WebGLFrameNodeServices {
 	beginFrame(context: FrameContext, materialGBufferRequested: boolean): void;
-	beginTemporalFrame(
-		context: FrameContext,
-		frameRequirements: FramePreparationRequirements,
-	): void;
 	finishFrame(): void;
 	abortFrame(): void;
 	isOITActive(): boolean;
@@ -128,10 +123,6 @@ export class WebGLFrameGraphRuntime {
 				context,
 				postProcessDeclarations,
 			);
-		this._executor.beginTemporalFrame(
-			context,
-			this._postProcessGraphFrame.graph.frameRequirements,
-		);
 		try {
 			this._compileWholeFrameGraph(context);
 			this._executeCompiledStage("webgl-begin-frame", context);

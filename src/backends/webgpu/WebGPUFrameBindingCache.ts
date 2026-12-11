@@ -39,14 +39,9 @@ import type {
 	FrameContext,
 	PreparedScene,
 } from "../../pipeline/types";
-import type { FramePreparationRequirements } from "../../pipeline/FrameRequirements";
 import { WebGPUTextureRegistry } from "./WebGPUTextureRegistry";
 import type { WebGPUShadowRuntime } from "./WebGPUShadowRuntime";
 import type { WebGPUPipelineLayouts } from "./WebGPUPipelineLayouts";
-import {
-	TemporalFrameState,
-	type TemporalFrameSnapshot,
-} from "../cross/TemporalFrameState";
 import type { WebGPUSceneTargetMode } from "./WebGPUScenePassDescriptors";
 import { clamp } from "../../maths/Common";
 import type { Matrix4 } from "../../maths/Matrix4";
@@ -71,14 +66,6 @@ interface PreparedSceneEnvironmentLike {
 	backgroundStrength: number;
 	backgroundTintLinear: { r: number; g: number; b: number };
 	backgroundExposure: number;
-}
-
-export type WebGPUTemporalStateMode = "advance" | "reuse" | "disabled";
-
-export interface WebGPUFrameBindingPrepareOptions {
-	readonly temporalStateMode?: WebGPUTemporalStateMode;
-	readonly temporalHistoryReset?: boolean;
-	readonly frameRequirements?: FramePreparationRequirements;
 }
 
 export class WebGPUFrameBindingCache {
@@ -123,8 +110,6 @@ export class WebGPUFrameBindingCache {
 	private _environmentSampler: ISampler | null = null;
 	private _envSpecularSampler: ISampler | null = null;
 	private _shadowComparisonSampler: ISampler | null = null;
-	private readonly _temporalFrameState = new TemporalFrameState();
-	private _currentTemporalSnapshot: TemporalFrameSnapshot | null = null;
 
 	constructor(
 		backend: WebGPUDeviceResourceHost,
@@ -147,9 +132,8 @@ export class WebGPUFrameBindingCache {
 		renderWidth: number,
 		renderHeight: number,
 		sceneTargetMode: WebGPUSceneTargetMode,
-		options: WebGPUFrameBindingPrepareOptions = {},
 	): void {
-		// Validation must finish before temporal history begins or GPU data is written.
+		// Validation must finish before GPU data is written.
 		const camera = frame.camera;
 		validateCameraMatrix(camera.viewMatrix, "view");
 		validateCameraMatrix(camera.projectionMatrix, "projection");
@@ -158,32 +142,27 @@ export class WebGPUFrameBindingCache {
 		const inverseProjectionMatrix = camera.inverseProjectionMatrix;
 		validateCameraMatrix(inverseViewMatrix, "view inverse");
 		validateCameraMatrix(inverseProjectionMatrix, "projection inverse");
-		const temporalStateMode = options.temporalStateMode ?? "advance";
-		const temporal = this._resolveTemporalFrameUniforms(
-			frame,
-			options.frameRequirements ?? {},
-			renderWidth,
-			renderHeight,
-			temporalStateMode,
-			options.temporalHistoryReset === true,
-		);
+		const temporalCamera = frame.temporalCamera ?? null;
+		const previousViewProjection =
+			temporalCamera?.previousViewProjection ?? frame.camera.viewProjectionMatrix;
+		const jitterCurrentPrev = temporalCamera?.jitterCurrentPrev ?? [0, 0, 0, 0];
 		const cameraInput = this._cameraInput ??= {
 			viewProjectionMatrix: camera.viewProjectionMatrix,
-			prevViewProjectionMatrix: temporal.previousViewProjection,
+			prevViewProjectionMatrix: previousViewProjection,
 			inverseViewMatrix,
 			inverseProjectionMatrix,
 			jitterNdc: [0, 0], prevJitterNdc: [0, 0],
 		};
 		cameraInput.viewProjectionMatrix = frame.camera.viewProjectionMatrix;
-		cameraInput.prevViewProjectionMatrix = temporal.previousViewProjection;
+		cameraInput.prevViewProjectionMatrix = previousViewProjection;
 		cameraInput.inverseViewMatrix = inverseViewMatrix;
 		cameraInput.inverseProjectionMatrix = inverseProjectionMatrix;
 		const jitter = cameraInput.jitterNdc as [number, number];
 		const previousJitter = cameraInput.prevJitterNdc as [number, number];
-		jitter[0] = temporal.jitterCurrentPrev[0];
-		jitter[1] = temporal.jitterCurrentPrev[1];
-		previousJitter[0] = temporal.jitterCurrentPrev[2];
-		previousJitter[1] = temporal.jitterCurrentPrev[3];
+		jitter[0] = jitterCurrentPrev[0];
+		jitter[1] = jitterCurrentPrev[1];
+		previousJitter[0] = jitterCurrentPrev[2];
+		previousJitter[1] = jitterCurrentPrev[3];
 		const lightInput = this._lightInput;
 		lightInput.ambientColor = lightingState.ambientColor;
 		lightInput.directionalLights = lightingState.directionalLights;
@@ -259,77 +238,6 @@ export class WebGPUFrameBindingCache {
 			this._environmentSampler = currentEnvironmentSampler;
 			this._envSpecularSampler = currentEnvSpecularSampler;
 		}
-	}
-
-	private _resolveTemporalFrameUniforms(
-		frame: PreparedScene,
-		frameRequirements: FramePreparationRequirements,
-		renderWidth: number,
-		renderHeight: number,
-		temporalStateMode: WebGPUTemporalStateMode,
-		temporalHistoryReset: boolean,
-	): {
-		previousViewProjection: PreparedScene["camera"]["viewProjectionMatrix"];
-		jitterCurrentPrev: Vec4Tuple;
-	} {
-		if (temporalStateMode === "disabled") {
-			return {
-				previousViewProjection: frame.camera.viewProjectionMatrix,
-				jitterCurrentPrev: [0, 0, 0, 0],
-			};
-		}
-		if (temporalStateMode === "reuse") {
-			const snapshot = this._currentTemporalSnapshot;
-			return {
-				previousViewProjection:
-					snapshot?.previousViewProjection ?? frame.camera.viewProjectionMatrix,
-				jitterCurrentPrev: snapshot
-					? [
-							snapshot.jitterCurrentPrev[0],
-							snapshot.jitterCurrentPrev[1],
-							snapshot.jitterCurrentPrev[2],
-							snapshot.jitterCurrentPrev[3],
-						]
-					: [0, 0, 0, 0],
-			};
-		}
-		if (this._currentTemporalSnapshot) {
-			throw new Error("WebGPU temporal frame state advanced more than once in one frame.");
-		}
-		const snapshot = this._temporalFrameState.beginFrame({
-			camera: frame.camera,
-			width: renderWidth,
-			height: renderHeight,
-			frameRequirements,
-			reset: temporalHistoryReset,
-		});
-		this._currentTemporalSnapshot = snapshot;
-		return {
-			previousViewProjection:
-				snapshot.previousViewProjection ?? frame.camera.viewProjectionMatrix,
-			jitterCurrentPrev: [
-				snapshot.jitterCurrentPrev[0],
-				snapshot.jitterCurrentPrev[1],
-				snapshot.jitterCurrentPrev[2],
-				snapshot.jitterCurrentPrev[3],
-			],
-		};
-	}
-
-	public commitTemporalFrame(): void {
-		this._temporalFrameState.commitFrame();
-		this._currentTemporalSnapshot = null;
-	}
-
-	public abortTemporalFrame(): void {
-		this._temporalFrameState.abortFrame();
-		this._currentTemporalSnapshot = null;
-	}
-
-	/** @internal Owned by the WebGPU frame service lifecycle. */
-	public resetTemporalState(): void {
-		this._temporalFrameState.reset();
-		this._currentTemporalSnapshot = null;
 	}
 
 	public getSceneBinding(): IBindingGroup {
@@ -553,7 +461,6 @@ export class WebGPUFrameBindingCache {
 		this._shadowComparisonSampler = null;
 		this._environmentSampler = null;
 		this._envSpecularSampler = null;
-		this.resetTemporalState();
 	}
 }
 

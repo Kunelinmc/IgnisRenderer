@@ -89,7 +89,7 @@ export interface WebGPUFrameGraphModule {
 	sealFrame?(
 		context: FrameContext,
 		targets: WebGPUFrameTargetView,
-	): FramePreparationRequirements | null;
+	): void;
 	executeComposedStage?(
 		stage: WebGPUCompiledFrameGraphStage | undefined,
 		compiler: Pick<WebGPUFrameGraphCompiler, "recordSkippedNode">,

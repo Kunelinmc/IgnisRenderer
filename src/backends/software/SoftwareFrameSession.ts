@@ -3,7 +3,6 @@ import type {
 	RenderSurfaceSize,
 } from "../IRenderBackend";
 import type { FrameContext, FramePass } from "../../pipeline/types";
-import { TemporalFrameState } from "../cross/TemporalFrameState";
 import { SkyboxRenderer } from "./SkyboxRenderer";
 import { SoftwarePassExecutor } from "./SoftwarePassExecutor";
 import { SoftwareSurfaceRuntime } from "./SoftwareSurfaceRuntime";
@@ -16,7 +15,6 @@ import type { Matrix4 } from "../../maths/Matrix4";
 
 /** @internal Owns the Software backend's active frame transaction. */
 export class SoftwareFrameSession {
-	private readonly _temporalFrameState = new TemporalFrameState();
 	private _previousWorldMatrices = new Map<string, Matrix4>();
 	private _activeContext: FrameContext | null = null;
 	private _frame: SoftwareFrameView | null = null;
@@ -33,19 +31,15 @@ export class SoftwareFrameSession {
 			throw new Error("SoftwareBackend.beginFrame() requires no active frame.");
 		}
 		this._activeContext = context;
-		const postProcessPlan = this._executor.beginCoordinatorFrame(context);
-		const snapshot = this._temporalFrameState.beginFrame({
-			camera: context.scene.camera,
-			width: context.attachments.width,
-			height: context.attachments.height,
-			frameRequirements: postProcessPlan.frameRequirements ?? {},
-			reset: context.incremental.temporalHistoryReset,
-		});
+		this._executor.beginCoordinatorFrame(context);
 		const resetHistory = context.incremental.temporalHistoryReset;
+		const temporalCamera = context.scene.temporalCamera;
+		const jitter = temporalCamera?.jitterCurrentPrev ?? [0, 0, 0, 0];
 		const temporal: SoftwareTemporalRenderState = {
-			currentJitter: [snapshot.jitterCurrentPrev[0], snapshot.jitterCurrentPrev[1]],
-			previousJitter: [snapshot.jitterCurrentPrev[2], snapshot.jitterCurrentPrev[3]],
-			previousViewProjection: snapshot.previousViewProjection,
+			currentJitter: [jitter[0], jitter[1]],
+			previousJitter: [jitter[2], jitter[3]],
+			previousViewProjection:
+				resetHistory ? null : (temporalCamera?.previousViewProjection ?? null),
 			currentViewProjection: context.scene.camera.viewProjectionMatrix,
 			previousWorldMatrices: resetHistory ? new Map() : this._previousWorldMatrices,
 			currentWorldMatrices: new Map(),
@@ -76,7 +70,6 @@ export class SoftwareFrameSession {
 
 		this._surface.present(frame, this._executor.outputColorDomain);
 		this._executor.commitFrame();
-		this._temporalFrameState.commitFrame();
 		this._previousWorldMatrices = temporalCommit;
 		this._completedCoverage = this._canPreserveNonDirtyTiles(context)
 			? "dirty-tiles"
@@ -93,7 +86,6 @@ export class SoftwareFrameSession {
 		} catch (caught) {
 			abortError = caught;
 		} finally {
-			this._temporalFrameState.abortFrame();
 			this._activeContext = null;
 			this._frame = null;
 			this._flushPendingResize();
@@ -110,7 +102,6 @@ export class SoftwareFrameSession {
 	}
 
 	public reset(): void {
-		this._temporalFrameState.reset();
 		this._previousWorldMatrices.clear();
 		this._activeContext = null;
 		this._frame = null;
@@ -223,7 +214,6 @@ export class SoftwareFrameSession {
 	private _applyResize(size: RenderSurfaceSize): void {
 		this._surface.resize(size);
 		this._executor.invalidateFrameSized();
-		this._temporalFrameState.reset();
 		this._previousWorldMatrices.clear();
 	}
 

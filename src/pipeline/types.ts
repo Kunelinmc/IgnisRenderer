@@ -13,6 +13,7 @@ import type {
 } from "../particles/ParticleRenderBatch";
 import type { Material } from "../materials/Material";
 import type { Matrix4 } from "../maths/Matrix4";
+import type { Vec4Tuple } from "../maths/Vector4";
 import type { Matrix3Arr, SHCoefficients } from "../maths/types";
 import type { DirtyRect, IncrementalFrameContext } from "./incremental";
 import type { ShadowFramePlan } from "../lights/shadows/ShadowFramePlan";
@@ -164,9 +165,17 @@ export interface PreparedSceneState {
 	deformationStates?: PrimitiveDeformationMap | null;
 }
 
+/** Per-view camera jitter and previous view-projection snapshot. */
+export interface FrameTemporalCamera {
+	readonly jitterCurrentPrev: Readonly<Vec4Tuple>;
+	readonly previousViewProjection: Matrix4 | null;
+}
+
 /** Camera-local visibility, ordering, and spatial data for one prepared view. */
 export interface PreparedSceneView {
 	camera: Camera;
+	/** Renderer-owned per-view temporal camera snapshot; omitted on secondary views. */
+	readonly temporalCamera?: FrameTemporalCamera;
 	opaquePackets: DrawPacket[];
 	transparentPackets: DrawPacket[];
 	reflectivePackets: DrawPacket[];

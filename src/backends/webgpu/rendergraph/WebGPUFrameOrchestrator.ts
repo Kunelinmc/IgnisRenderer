@@ -179,7 +179,7 @@ export class WebGPUFrameOrchestrator {
 			this._diagnosticsObserver?.onTargetsConfigured?.(
 				this._frameTargetManager.getDebugState(),
 			);
-			const frameRequirements = this._frameModules.sealFrame(context, targets);
+			this._frameModules.sealFrame(context, targets);
 			if (context.framePlan) {
 				await this._compileWholeFrameGraph(
 					context,
@@ -194,7 +194,6 @@ export class WebGPUFrameOrchestrator {
 					? targets.sceneTargetMode
 					: "single",
 				framePackets,
-				frameRequirements,
 			});
 			const recording = WebGPUFrameSession.createRecording({
 				context,

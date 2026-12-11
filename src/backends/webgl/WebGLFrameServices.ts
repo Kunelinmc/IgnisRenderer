@@ -12,7 +12,7 @@ import type {
 	PostProcessResourceDescriptor,
 	PostProcessResourceHandle,
 } from "../../postprocess";
-import type { FramePreparationRequirements } from "../../pipeline/FrameRequirements";
+import { Matrix4 } from "../../maths/Matrix4";
 import { createRenderViewTransient } from "../../pipeline/RenderViewTransient";
 import { EMPTY_SHADOW_FRAME_PLAN } from "../../lights/shadows";
 import { collectWebGLLights, type WebGLLightState } from "./WebGLLightCollector";
@@ -62,7 +62,6 @@ import {
 	WebGLPostProcessServices,
 	WebGLPostProcessWarmupContributor,
 } from "./WebGLPostProcessServices";
-import { WebGLTemporalFrameState } from "./WebGLTemporalFrameState";
 import { WebGLWarmupCoordinator } from "./WebGLWarmupCoordinator";
 import {
 	WebGLTransparencyRuntime,
@@ -122,7 +121,8 @@ export class WebGLFrameServices {
 	private _shadow: WebGLShadowRuntime;
 	private _particlePass: WebGLParticlePass;
 	private _targets: WebGLFrameTargetManager;
-	private readonly _temporalFrameState = new WebGLTemporalFrameState();
+	private readonly _temporalJitterCurrentPrevData = new Float32Array(4);
+	private _previousViewProjectionData: Float32Array | null = null;
 	private _scene: WebGLSceneRuntime;
 	private _fullscreen: WebGLFullscreenRenderer;
 	private _environment: WebGLEnvironmentRenderer;
@@ -162,10 +162,10 @@ export class WebGLFrameServices {
 		return this._session.lightState;
 	}
 	public get _temporalJitterCurrentPrev(): Float32Array {
-		return this._temporalFrameState.jitterCurrentPrev;
+		return this._temporalJitterCurrentPrevData;
 	}
 	public get _previousViewProjection(): Float32Array | null {
-		return this._temporalFrameState.previousViewProjection;
+		return this._previousViewProjectionData;
 	}
 
 	constructor(
@@ -439,18 +439,16 @@ export class WebGLFrameServices {
 			this._session.lightState,
 			this._maxTextureSize
 		);
-
-	}
-
-	public beginTemporalFrame(
-		context: FrameContext,
-		frameRequirements: FramePreparationRequirements,
-	): void {
-		this._temporalFrameState.beginFrame(context, frameRequirements);
-	}
-
-	public commitTemporalFrame(): void {
-		this._temporalFrameState.commitFrame();
+		const temporalCamera = context.scene.temporalCamera;
+		if (temporalCamera) {
+			this._temporalJitterCurrentPrevData.set(temporalCamera.jitterCurrentPrev);
+			this._previousViewProjectionData = temporalCamera.previousViewProjection
+				? Matrix4.toColumnMajorArray(temporalCamera.previousViewProjection)
+				: null;
+		} else {
+			this._temporalJitterCurrentPrevData.fill(0);
+			this._previousViewProjectionData = null;
+		}
 	}
 
 	/** @internal Builds the graph-facing execution facade over owned runtimes. */
@@ -606,7 +604,8 @@ export class WebGLFrameServices {
 
 	public abortFrame(): void {
 		this._shadow.abortFrame();
-		this._temporalFrameState.abortFrame();
+		this._temporalJitterCurrentPrevData.fill(0);
+		this._previousViewProjectionData = null;
 		this._postProcess.abortFrame();
 		this._renderTargets.markFrameAborted();
 		this._session.abort();
@@ -619,7 +618,8 @@ export class WebGLFrameServices {
 	public resize(width: number, height: number): void {
 		this._session.width = toSafeDimension(width);
 		this._session.height = toSafeDimension(height);
-		this._temporalFrameState.reset();
+		this._temporalJitterCurrentPrevData.fill(0);
+		this._previousViewProjectionData = null;
 		this._destroyFrameTargets();
 	}
 
@@ -641,7 +641,8 @@ export class WebGLFrameServices {
 		this._textures.destroy();
 		this._scenePrograms.destroy();
 		this._programCompiler.destroy();
-		this._temporalFrameState.reset();
+		this._temporalJitterCurrentPrevData.fill(0);
+		this._previousViewProjectionData = null;
 		this._session.finish();
 	}
 

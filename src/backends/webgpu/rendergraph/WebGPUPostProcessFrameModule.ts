@@ -196,7 +196,7 @@ export class WebGPUPostProcessFrameModule implements WebGPUFrameGraphModule {
 		}];
 	}
 
-	public sealFrame(context: FrameContext, targets: WebGPUFrameTargetView) {
+	public sealFrame(context: FrameContext, targets: WebGPUFrameTargetView): void {
 		if (!this._declarations) {
 			throw new Error("WebGPU post-process declarations are unavailable.");
 		}
@@ -210,7 +210,6 @@ export class WebGPUPostProcessFrameModule implements WebGPUFrameGraphModule {
 		} finally {
 			this._bridge.unbindPlanningTargets();
 		}
-		return this._graphFrame.graph.frameRequirements;
 	}
 
 	public activateFrame(context: WebGPUFrameExecutionContext): void {

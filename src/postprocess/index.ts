@@ -28,6 +28,7 @@ export {
 	PostProcessPlanner,
 	hasPostProcessExecutionPasses,
 	resolvePostProcessExecutionOrder,
+	resolvePostProcessFrameRequirements,
 	type PlannedPostProcessPass,
 	type PostProcessDeclarationPlan,
 	type PostProcessDeclarationPlanRequest,

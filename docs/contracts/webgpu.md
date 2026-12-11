@@ -385,9 +385,11 @@ packing.
   adapter must inject its private scope key through
   `WebGPUFrameServicePrepareOptions`. Distinct option shapes must not share one
   interface name.
-- `WebGPUFrameBindingCache` must delegate temporal camera transaction state to
-  the cross-backend `TemporalFrameState`. It may retain only the current
-  snapshot needed by same-frame reuse and GPU uniform packing.
+- `WebGPUFrameBindingCache` must consume `PreparedScene.temporalCamera`
+  statelessly for GPU camera uniform packing and must not own temporal camera
+  or jitter transaction state. Secondary captures built via
+  `PreparedSceneBuilder.buildView()` omit `temporalCamera` and therefore render
+  with zero jitter and current view-projection.
 - `WebGPUDeviceResourceHost` must be the dependency boundary for registries and
   device runtimes. Such modules must not import the complete `WebGPUBackend`.
 - Shared shader invalidation and destruction must be routed through
@@ -1149,8 +1151,8 @@ rendering contract.
 View-projection validation must check finite `f32` values without computing an
 additional inverse solely for validation.
 Non-finite camera matrices and singular view or projection matrices must fail
-before temporal advancement or GPU writes. `TemporalFrameState` must remain
-the history owner; aborted frames and secondary captures must not advance
+before GPU writes. Renderer-owned temporal camera state must only advance after
+a frame commits; aborted frames and secondary captures must not advance
 main-view history.
 Post-process enablement must remain owned by the post-process runtime.
 

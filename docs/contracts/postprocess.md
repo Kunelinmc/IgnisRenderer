@@ -43,16 +43,14 @@ This document defines logical post-process declarations, planning, backend execu
   uses. A backend-name factory that infers access or usage must not be the
   source of an implementation declaration.
 - The declaration must contain `color` and may contain `gBuffer`, `histories`,
-  `transients`, backend `shared` resource entries, and `frameRequirements`.
-- `frameRequirements` must use the pipeline-owned
-  `FramePreparationRequirements` contract. Post-process declarations are
-  requirement producers; backend frame preparation is the consumer.
-- `frameRequirements.cameraJitter` must declare the pre-scene camera sampling
-  sequence and normalized scale required by the implementation. Backends must
-  consume the finalized aggregate instead of identifying a pass by ID.
-- The planner must aggregate frame requirements only from eligible passes.
-  Identical camera-jitter requirements may be coalesced; incompatible
-  requirements must fail planning and identify every conflicting pass.
+  `transients`, and backend `shared` resource entries.
+- Pre-scene frame requirements (`FramePreparationRequirements`, such as
+  `cameraJitter`) must be declared on the logical `PostProcessPass` via
+  `resolveFrameRequirements(request)` and aggregated by
+  `resolvePostProcessFrameRequirements()`. Backend implementations must not
+  duplicate pre-scene frame requirements in `describeExecution()`.
+- Identical camera-jitter requirements may be coalesced; incompatible
+  requirements must fail resolution and identify every conflicting pass.
 - History and transient entries must contain their allocation descriptor and
   all logical uses. A second descriptor API or graph-metadata overlay must not
   exist.
@@ -265,12 +263,11 @@ This document defines logical post-process declarations, planning, backend execu
 - History writes must remain pending until the enclosing backend frame commits.
   Abort, device loss, execution failure, and `{ ran: false }` must not commit
   them.
-- Camera jitter and previous transform state must use the same enclosing frame
-  transaction boundary. A failed or aborted frame must not advance either
-  state.
-- Software, WebGL, and WebGPU temporal camera services must delegate that
-  transaction to `TemporalFrameState`. Backend binding caches must not
-  duplicate jitter checkpoints or pending previous-view-projection ownership.
+- Camera jitter and previous view-projection state must be owned by the
+  renderer frame coordinator and supplied to backends through
+  `PreparedScene.temporalCamera` (`FrameContext.scene.temporalCamera`). A failed
+  or aborted frame must not advance that state, and backends must not maintain
+  separate temporal camera or jitter transaction classes.
 - Warmup must use the same planner and declaration validation with synthetic
   availability. It must not allocate frame resources.
 - `PostProcessPlanner` must emit planning warnings directly through

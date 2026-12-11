@@ -1,5 +1,6 @@
 import { EventEmitter } from "../core/EventEmitter";
 import type { FeatureWarning, FrameContext } from "../pipeline/types";
+import type { FramePreparationRequirements } from "../pipeline/FrameRequirements";
 import type { PostProcessPlacement } from "./ordering";
 import type {
 	IRenderBackend,
@@ -208,6 +209,20 @@ export abstract class PostProcessPass<
 	 */
 	public shouldExecute(_request: PostProcessPassResolveRequest<TOptions>): boolean {
 		return true;
+	}
+
+	/**
+	 * Returns backend-agnostic pre-scene frame preparation requirements
+	 * (such as camera jitter) needed when this pass executes.
+	 *
+	 * @param request Resolved pass request with normalized options and optional context.
+	 * @returns Pre-scene preparation requirements, or `undefined` when none apply.
+	 * @sideEffects None.
+	 */
+	public resolveFrameRequirements(
+		_request: PostProcessPassResolveRequest<TOptions>
+	): FramePreparationRequirements | undefined {
+		return undefined;
 	}
 
 	/**

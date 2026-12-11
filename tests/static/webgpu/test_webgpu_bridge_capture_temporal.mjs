@@ -451,9 +451,6 @@ async function testWebGPUPrepareFrameTemporalStateModes() {
 	);
 	const width = 16;
 	const height = 8;
-	const temporalFrameRequirements = {
-		cameraJitter: { sequence: "halton-2-3", scale: 1 },
-	};
 	const previousViewProjection = new Matrix4([
 		[1, 0, 0, 10],
 		[0, 1, 0, 20],
@@ -480,6 +477,13 @@ async function testWebGPUPrepareFrameTemporalStateModes() {
 	const captureFrame = createFrame(packet);
 	captureFrame.camera.viewProjectionMatrix = captureViewProjection;
 
+	const firstJitter = computeHaltonJitterNDC(0, width, height, 1);
+	const secondJitter = computeHaltonJitterNDC(1, width, height, 1);
+
+	previousFrame.temporalCamera = {
+		jitterCurrentPrev: [firstJitter[0], firstJitter[1], 0, 0],
+		previousViewProjection: null,
+	};
 	const previousContext = createWebGPUFrameContextForTemporalTest(
 		previousFrame,
 		features,
@@ -487,16 +491,25 @@ async function testWebGPUPrepareFrameTemporalStateModes() {
 		width,
 		height
 	);
-	resources.prepareFrame(previousContext, createMainFrameOptions({
-		frameRequirements: temporalFrameRequirements,
-	}));
-	const firstJitter = computeHaltonJitterNDC(0, width, height, 1);
+	resources.prepareFrame(previousContext, createMainFrameOptions());
+	assertArrayNearlyEqual(
+		readLatestFrameCameraUniformField(backend, "prevViewProjection"),
+		Array.from(packMatrix4ForWGSL(previousViewProjection))
+	);
 	assertArrayNearlyEqual(
 		readLatestJitter(backend),
 		[firstJitter[0], firstJitter[1], 0, 0]
 	);
-	resources.commitTemporalFrame();
 
+	currentFrame.temporalCamera = {
+		jitterCurrentPrev: [
+			secondJitter[0],
+			secondJitter[1],
+			firstJitter[0],
+			firstJitter[1],
+		],
+		previousViewProjection,
+	};
 	const currentContext = createWebGPUFrameContextForTemporalTest(
 		currentFrame,
 		features,
@@ -504,10 +517,7 @@ async function testWebGPUPrepareFrameTemporalStateModes() {
 		width,
 		height
 	);
-	resources.prepareFrame(currentContext, createMainFrameOptions({
-		frameRequirements: temporalFrameRequirements,
-	}));
-	const secondJitter = computeHaltonJitterNDC(1, width, height, 1);
+	resources.prepareFrame(currentContext, createMainFrameOptions());
 	assertArrayNearlyEqual(
 		readLatestFrameCameraUniformField(backend, "prevViewProjection"),
 		Array.from(packMatrix4ForWGSL(previousViewProjection))
@@ -517,6 +527,8 @@ async function testWebGPUPrepareFrameTemporalStateModes() {
 		[secondJitter[0], secondJitter[1], firstJitter[0], firstJitter[1]]
 	);
 
+	// Secondary capture view has no temporalCamera on its scene and packs zero
+	// jitter and current view-projection.
 	const captureContext = createWebGPUFrameContextForTemporalTest(
 		captureFrame,
 		features,
@@ -529,8 +541,6 @@ async function testWebGPUPrepareFrameTemporalStateModes() {
 		captureContext,
 		createMainFrameOptions({
 			scopeKey: "capture",
-			temporalStateMode: "disabled",
-			frameRequirements: temporalFrameRequirements,
 		})
 	);
 	assertArrayNearlyEqual(
@@ -542,13 +552,8 @@ async function testWebGPUPrepareFrameTemporalStateModes() {
 		[0, 0, 0, 0]
 	);
 
-	resources.prepareFrame(
-		currentContext,
-		createMainFrameOptions({
-			temporalStateMode: "reuse",
-			frameRequirements: temporalFrameRequirements,
-		})
-	);
+	// Re-preparing main scope with the same context is naturally idempotent.
+	resources.prepareFrame(currentContext, createMainFrameOptions());
 	assertArrayNearlyEqual(
 		readLatestFrameCameraUniformField(backend, "prevViewProjection"),
 		Array.from(packMatrix4ForWGSL(previousViewProjection))
@@ -557,54 +562,26 @@ async function testWebGPUPrepareFrameTemporalStateModes() {
 		readLatestJitter(backend),
 		[secondJitter[0], secondJitter[1], firstJitter[0], firstJitter[1]]
 	);
-	resources.commitTemporalFrame();
 
-	resources.prepareFrame(currentContext, createMainFrameOptions({
-		frameRequirements: temporalFrameRequirements,
-	}));
-	const thirdJitter = computeHaltonJitterNDC(2, width, height, 1);
-	assertArrayNearlyEqual(
-		readLatestJitter(backend),
-		[thirdJitter[0], thirdJitter[1], secondJitter[0], secondJitter[1]]
-	);
-	resources.commitTemporalFrame();
-
-	const resetContext = createWebGPUFrameContextForTemporalTest(
-		currentFrame,
+	// Scene without temporalCamera falls back to zero jitter and current VP.
+	const statelessFrame = { ...currentFrame, temporalCamera: undefined };
+	const statelessContext = createWebGPUFrameContextForTemporalTest(
+		statelessFrame,
 		features,
 		postProcess,
 		width,
 		height,
 		true
 	);
-	resources.prepareFrame(resetContext, createMainFrameOptions({
-		frameRequirements: temporalFrameRequirements,
-	}));
+	resources.prepareFrame(statelessContext, createMainFrameOptions());
 	assertArrayNearlyEqual(
 		readLatestFrameCameraUniformField(backend, "prevViewProjection"),
 		Array.from(packMatrix4ForWGSL(currentViewProjection))
 	);
 	assertArrayNearlyEqual(
 		readLatestJitter(backend),
-		[firstJitter[0], firstJitter[1], 0, 0]
+		[0, 0, 0, 0]
 	);
-
-	resources.commitTemporalFrame();
-	resources.beginFrameResourceLifecycle();
-	resources.prepareFrame(currentContext, createMainFrameOptions({
-		frameRequirements: temporalFrameRequirements,
-	}));
-	const abortedJitter = readLatestJitter(backend);
-	resources.abortTemporalFrame();
-	resources.beginFrameResourceLifecycle();
-	resources.prepareFrame(currentContext, createMainFrameOptions({
-		frameRequirements: temporalFrameRequirements,
-	}));
-	assertArrayNearlyEqual(
-		readLatestJitter(backend),
-		abortedJitter,
-	);
-	resources.abortTemporalFrame();
 }
 
 async function testSceneFrameBindingLayoutMatchesShaderContract() {
@@ -726,7 +703,7 @@ function testIndependentEnvironmentFlagsAndWriterReuse() {
 		environment.enableSH = enableSH;
 		environment.hasSHAmbient = hasSH;
 		environment.envSpecularMaxMipLevel = 3.5;
-		cache.prepare(frame, lighting, environment, features, 16, 8, "mrt", { temporalStateMode: "disabled" });
+		cache.prepare(frame, lighting, environment, features, 16, 8, "mrt");
 		const cameraData = latestData("WebGPUFrameCameraUniforms");
 		if (firstCameraData) assert.equal(cameraData, firstCameraData, "scope reuses camera buffer storage");
 		firstCameraData = cameraData;
@@ -741,20 +718,21 @@ function testIndependentEnvironmentFlagsAndWriterReuse() {
 		assert.equal(backend.bufferDescs.findLast((desc) =>
 			desc.label === "WebGPUEnvironmentBackgroundParams").size, 16);
 	}
-	// An invalid next camera must not change a committed history or start a transaction.
+	// An invalid next camera must fail before any GPU writes.
 	cache.prepare(frame, lighting, environment, features, 16, 8, "mrt");
-	cache.commitTemporalFrame();
 	const writes = backend.writeBufferCalls;
 	frame.camera.viewMatrix.elements[3][3] = 0;
 	assert.throws(() => cache.prepare(frame, lighting, environment, features, 16, 8, "mrt"), /view.*singular/i);
 	assert.equal(backend.writeBufferCalls, writes);
-	assert.equal(cache._currentTemporalSnapshot, null);
 	frame.camera.viewMatrix.elements[3][3] = 1;
 	frame.camera.viewProjectionMatrix.elements[0][3] = 9;
+	frame.temporalCamera = {
+		jitterCurrentPrev: [0, 0, 0, 0],
+		previousViewProjection: Matrix4.identity(),
+	};
 	cache.prepare(frame, lighting, environment, features, 16, 8, "mrt");
 	assertArrayNearlyEqual(readLatestFrameCameraUniformField(backend, "prevViewProjection"),
 		Array.from(packMatrix4ForWGSL(Matrix4.identity())));
-	cache.abortTemporalFrame();
 	cache.destroy();
 }
 
@@ -767,18 +745,15 @@ function testInvalidCameraBeforeTemporalOrGPUWrites() {
 	assert.throws(() => cache.prepare(frame, null, null, null, 16, 8, "mrt"),
 		/Camera projection matrix.*singular/i);
 	assert.equal(backend.writeBufferCalls, 0);
-	assert.equal(cache._currentTemporalSnapshot, null);
 	frame.camera.projectionMatrix.elements[0][0] = Infinity;
 	assert.throws(() => cache.prepare(frame, null, null, null, 16, 8, "mrt"),
 		/WebGPU camera projection matrix.*finite/i);
 	assert.equal(backend.writeBufferCalls, 0);
-	assert.equal(cache._currentTemporalSnapshot, null);
 	frame.camera.projectionMatrix = Matrix4.identity();
 	frame.camera.viewProjectionMatrix.elements[0][0] = Infinity;
 	assert.throws(() => cache.prepare(frame, null, null, null, 16, 8, "mrt"),
 		/WebGPU camera view-projection matrix.*finite/i);
 	assert.equal(backend.writeBufferCalls, 0);
-	assert.equal(cache._currentTemporalSnapshot, null);
 }
 
 async function run() {

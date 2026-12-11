@@ -112,7 +112,6 @@ export interface PostProcessPlan {
 	readonly initialColorDomain: PostProcessColorDomain;
 	readonly historyDescriptors: readonly PostProcessHistoryDescriptor[];
 	readonly transientDescriptors: readonly PostProcessTransientDescriptor[];
-	readonly frameRequirements: FramePreparationRequirements;
 	readonly signature: string;
 	readonly outputColorDomain: PostProcessColorDomain;
 }
@@ -135,6 +134,59 @@ export function hasPostProcessExecutionPasses(
 	context: PostProcessExecutionOrderContext = {}
 ): boolean {
 	return resolvePostProcessExecutionOrder(postProcess, context).length > 0;
+}
+
+export function resolvePostProcessFrameRequirements(
+	postProcess: PostProcessPassRegistrySnapshot,
+	context: PostProcessExecutionOrderContext = {}
+): FramePreparationRequirements {
+	const orderedPasses = resolvePostProcessExecutionOrder(postProcess, context);
+	let cameraJitter: CameraJitterRequirement | undefined;
+	let cameraJitterPassId: string | undefined;
+	for (const resolved of orderedPasses) {
+		if (
+			context.backend &&
+			!resolved.pass.supportsBackend(context.backend)
+		) {
+			continue;
+		}
+		const requirement = resolved.pass.resolveFrameRequirements(
+			createPostProcessResolveRequest(postProcess, resolved, context)
+		)?.cameraJitter;
+		if (!requirement) continue;
+		if (requirement.sequence !== "halton-2-3") {
+			throw new Error(
+				`Post-process pass "${resolved.id}" declared unsupported ` +
+					`camera jitter sequence "${String(requirement.sequence)}".`
+			);
+		}
+		if (
+			typeof requirement.scale !== "number" ||
+			!Number.isFinite(requirement.scale) ||
+			requirement.scale < 0
+		) {
+			throw new Error(
+				`Post-process pass "${resolved.id}" declared invalid camera jitter scale.`
+			);
+		}
+		if (!cameraJitter) {
+			cameraJitter = requirement;
+			cameraJitterPassId = resolved.id;
+			continue;
+		}
+		if (
+			cameraJitter.sequence !== requirement.sequence ||
+			cameraJitter.scale !== requirement.scale
+		) {
+			throw new Error(
+				`Post-process passes "${cameraJitterPassId}" and "${resolved.id}" ` +
+					"declare incompatible camera jitter requirements."
+			);
+		}
+	}
+	return Object.freeze({
+		...(cameraJitter ? { cameraJitter } : {}),
+	});
 }
 
 /** @internal Resolves one immutable backend post-process plan. */
@@ -279,7 +331,6 @@ export class PostProcessPlanner {
 			declarations.backend,
 			passes,
 		);
-		const frameRequirements = this._collectFrameRequirements(passes);
 		return Object.freeze({
 			backend: declarations.backend,
 			postProcess: declarations.postProcess,
@@ -292,7 +343,6 @@ export class PostProcessPlanner {
 			initialColorDomain: declarations.initialColorDomain,
 			historyDescriptors: Object.freeze(historyDescriptors),
 			transientDescriptors: Object.freeze(transientDescriptors),
-			frameRequirements,
 			signature: this._createSignature(declarations.frameContext, passes),
 			outputColorDomain,
 		});
@@ -360,19 +410,6 @@ export class PostProcessPlanner {
 		for (const entry of declaration.shared ?? []) {
 			if (!entry.id) violations.push("shared resource id is required");
 			this._validateUses([entry], `shared resource "${entry.id}"`, violations);
-		}
-		const cameraJitter = declaration.frameRequirements?.cameraJitter;
-		if (cameraJitter) {
-			if (cameraJitter.sequence !== "halton-2-3") {
-				violations.push("camera jitter sequence is invalid");
-			}
-			if (
-				typeof cameraJitter.scale !== "number" ||
-				!Number.isFinite(cameraJitter.scale) ||
-				cameraJitter.scale < 0
-			) {
-				violations.push("camera jitter scale must be a finite non-negative number");
-			}
 		}
 		if (violations.length > 0) {
 			throw new Error(
@@ -444,34 +481,6 @@ export class PostProcessPlanner {
 			}
 		}
 		return true;
-	}
-
-	private _collectFrameRequirements(
-		passes: readonly PlannedPostProcessPass[],
-	): FramePreparationRequirements {
-		let cameraJitter: CameraJitterRequirement | undefined;
-		let cameraJitterPassId: string | undefined;
-		for (const pass of passes) {
-			const requirement = pass.declaration.frameRequirements?.cameraJitter;
-			if (!requirement) continue;
-			if (!cameraJitter) {
-				cameraJitter = requirement;
-				cameraJitterPassId = pass.id;
-				continue;
-			}
-			if (
-				cameraJitter.sequence !== requirement.sequence ||
-				cameraJitter.scale !== requirement.scale
-			) {
-				throw new Error(
-					`Post-process passes "${cameraJitterPassId}" and "${pass.id}" ` +
-						"declare incompatible camera jitter requirements.",
-				);
-			}
-		}
-		return Object.freeze({
-			...(cameraJitter ? { cameraJitter } : {}),
-		});
 	}
 
 	private _collectHistoryDescriptors(

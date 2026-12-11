@@ -258,7 +258,6 @@ export class WebGPUFrameServiceOwner {
 			warmupResources = mainScope.prepare(context, {
 				sceneTargetMode: mainSceneTargetMode,
 				framePackets,
-				temporalStateMode: "disabled",
 			});
 		} catch (error) {
 			phases.push({
@@ -387,8 +386,6 @@ export class WebGPUFrameServiceOwner {
 		const shAmbientCoeffs = context.shAmbientCoeffs;
 		const renderWidth = Math.max(1, context.attachments.width || 1);
 		const renderHeight = Math.max(1, context.attachments.height || 1);
-		const temporalHistoryReset = context.incremental?.temporalHistoryReset === true;
-		const temporalStateMode = resolvedOptions.temporalStateMode ?? "advance";
 		const featureState: WebGPUFeatureState = {
 			enableSH: features.enableSH,
 			enableShadows: context.shadowPlan?.hasRasterWork === true,
@@ -458,11 +455,6 @@ export class WebGPUFrameServiceOwner {
 			renderWidth,
 			renderHeight,
 			resolvedOptions.sceneTargetMode,
-			{
-				temporalStateMode,
-				temporalHistoryReset,
-				frameRequirements: resolvedOptions.frameRequirements,
-			},
 		);
 		scope.clusteredLighting.prepareFrame(
 			scene,
@@ -663,30 +655,20 @@ export class WebGPUFrameServiceOwner {
 			scopeKey: options.scopeKey,
 			sceneTargetMode: options.sceneTargetMode,
 			framePackets: options.framePackets ?? createBaselineFramePacketSet(context),
-			temporalStateMode: options?.temporalStateMode,
-			frameRequirements: options.frameRequirements,
 		};
 	}
 
 	public commitTemporalFrame(): void {
-		for (const scope of this._frameScopes.values()) {
-			scope.frameBindings.commitTemporalFrame();
-		}
 		this._staticBatcher.commitFrame();
 	}
 
 	public abortTemporalFrame(): void {
-		for (const scope of this._frameScopes.values()) {
-			scope.frameBindings.abortTemporalFrame();
-		}
 		this._staticBatcher.abortFrame();
 	}
 
 	/** @internal Owned by the WebGPU device and resize lifecycle. */
 	public resetTemporalState(): void {
-		for (const scope of this._frameScopes.values()) {
-			scope.frameBindings.resetTemporalState();
-		}
+		// Camera temporal state is owned by Renderer's FrameCoordinator.
 	}
 
 	private _getOrCreateFrameScope(scopeKey: string): WebGPUFrameResourceScope {
