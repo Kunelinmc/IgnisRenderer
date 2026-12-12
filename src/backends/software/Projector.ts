@@ -15,15 +15,11 @@ import {
 	type DrawSubmission,
 } from "../../pipeline/types";
 import { GeometryBuilder } from "../../meshes/GeometryBuilder";
-import {
-	type SoftwareTemporalRenderState,
-} from "./SoftwareTemporalRenderState";
 import type { SoftwareFrameView } from "./SoftwareFrameView";
 
 interface ClippedVertexPair {
 	view: IVertex;
 	world: IVertex;
-	previousWorld?: IVertex;
 }
 
 /** @internal Immutable camera data consumed by software projection. */
@@ -41,8 +37,6 @@ export interface SoftwareProjectionView {
 	readonly camera: SoftwareProjectionCamera;
 	readonly width: number;
 	readonly height: number;
-	readonly temporalState?: SoftwareTemporalRenderState | null;
-	readonly trackTemporalHistory?: boolean;
 }
 
 export class Projector {
@@ -61,32 +55,14 @@ export class Projector {
 		const targetHeight = projectionView?.height ?? overrideSize?.height ?? frame.attachments.height;
 		const projectionMatrix = camera.projectionMatrix;
 		const viewMatrix = camera.viewMatrix;
-		const temporalState = projectionView ?
-			(projectionView.temporalState ?? null)
-			: frame.temporal;
-		const trackTemporalHistory = projectionView?.trackTemporalHistory !== false;
-		const previousWorldMatrix =
-			temporalState?.previousWorldMatrices.get(submission.id) ??
-			instance.worldMatrix;
-		if (trackTemporalHistory) {
-			temporalState?.currentWorldMatrices.set(
-				submission.id,
-				instance.worldMatrix.clone(),
-			);
-		}
 		const projectedFaces: ProjectedFace[] = [];
 
 		for (const face of this.getPacketFacesWithFrame(packet, frame)) {
 			const worldVerts: IVertex[] = [];
 			const viewVerts: IVertex[] = [];
-			const previousWorldVerts: IVertex[] = [];
 
 			for (const vertex of face.vertices) {
 				const worldPoint = Matrix4.transformPoint(instance.worldMatrix, vertex);
-				const previousWorldPoint = Matrix4.transformPoint(
-					previousWorldMatrix,
-					vertex
-				);
 				const worldNormal =
 					vertex.normal ?
 						Vector3.normalize(
@@ -124,21 +100,6 @@ export class Projector {
 					tangent: worldTangent,
 				};
 				worldVerts.push(worldVertex);
-				previousWorldVerts.push({
-					x: previousWorldPoint.x,
-					y: previousWorldPoint.y,
-					z: previousWorldPoint.z,
-					u: vertex.u,
-					v: vertex.v,
-					u2: vertex.u2,
-					v2: vertex.v2,
-					u3: vertex.u3,
-					v3: vertex.v3,
-					u4: vertex.u4,
-					v4: vertex.v4,
-					normal: worldNormal,
-					tangent: worldTangent,
-				});
 
 				const viewPoint = Matrix4.transformPoint(viewMatrix, worldVertex);
 				viewVerts.push({
@@ -161,8 +122,7 @@ export class Projector {
 			const clippedVerts = clipFaceToNearPlane(
 				viewVerts,
 				worldVerts,
-				camera.near,
-				previousWorldVerts
+				camera.near
 			);
 			if (clippedVerts.length < 3) continue;
 
@@ -192,14 +152,10 @@ export class Projector {
 				const ndcX = projected.x / safeW;
 				const ndcY = projected.y / safeW;
 				const ndcZ = projected.z / safeW;
-				const jitteredNdcX =
-					ndcX + (temporalState?.currentJitter[0] ?? 0);
-				const jitteredNdcY =
-					ndcY + (temporalState?.currentJitter[1] ?? 0);
 
 				projectedVerts.push({
-					x: (jitteredNdcX * 0.5 + 0.5) * targetWidth,
-					y: (0.5 - jitteredNdcY * 0.5) * targetHeight,
+					x: (ndcX * 0.5 + 0.5) * targetWidth,
+					y: (0.5 - ndcY * 0.5) * targetHeight,
 					z: ndcZ,
 					w: 1 / safeW,
 					u: clipped.view.u,
@@ -213,7 +169,6 @@ export class Projector {
 					normal: clipped.view.normal,
 					tangent: clipped.view.tangent,
 					world: clipped.world,
-					previousWorld: clipped.previousWorld,
 					zView: clipped.view.z,
 				});
 			}
@@ -425,8 +380,7 @@ export class Projector {
 function clipFaceToNearPlane(
 	viewVerts: IVertex[],
 	worldVerts: IVertex[],
-	near: number,
-	previousWorldVerts?: IVertex[]
+	near: number
 ): ClippedVertexPair[] {
 	const nearZ = -near;
 	const clippedVerts: ClippedVertexPair[] = [];
@@ -434,17 +388,15 @@ function clipFaceToNearPlane(
 	for (let i = 0; i < viewVerts.length; i++) {
 		const v1 = viewVerts[i];
 		const w1 = worldVerts[i];
-		const p1 = previousWorldVerts?.[i];
 		const nextIndex = (i + 1) % viewVerts.length;
 		const v2 = viewVerts[nextIndex];
 		const w2 = worldVerts[nextIndex];
-		const p2 = previousWorldVerts?.[nextIndex];
 		const in1 = v1.z <= nearZ;
 		const in2 = v2.z <= nearZ;
 
 		if (in1) {
 			if (in2) {
-				clippedVerts.push({ view: v2, world: w2, previousWorld: p2 });
+				clippedVerts.push({ view: v2, world: w2 });
 				continue;
 			}
 
@@ -452,8 +404,6 @@ function clipFaceToNearPlane(
 			clippedVerts.push({
 				view: interpolateVertex(v1, v2, t, nearZ),
 				world: interpolateVertex(w1, w2, t),
-				previousWorld:
-					p1 && p2 ? interpolateVertex(p1, p2, t) : undefined,
 			});
 			continue;
 		}
@@ -463,10 +413,8 @@ function clipFaceToNearPlane(
 			clippedVerts.push({
 				view: interpolateVertex(v1, v2, t, nearZ),
 				world: interpolateVertex(w1, w2, t),
-				previousWorld:
-					p1 && p2 ? interpolateVertex(p1, p2, t) : undefined,
 			});
-			clippedVerts.push({ view: v2, world: w2, previousWorld: p2 });
+			clippedVerts.push({ view: v2, world: w2 });
 		}
 	}
 

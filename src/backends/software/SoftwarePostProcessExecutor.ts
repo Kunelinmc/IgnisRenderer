@@ -224,20 +224,6 @@ export function createSoftwareGBufferBridge(
 					encoding: "view-normal",
 				}
 			:	undefined,
-			motion: attachments.motionBuffer ?
-				{
-					semantic: "motion",
-					handle: {
-						backend: "software",
-						data: attachments.motionBuffer,
-						stride: 4,
-					},
-					width,
-					height,
-					format: "float32x4",
-					encoding: "motion-depth.xy",
-				}
-			:	undefined,
 		},
 		worldPosition: {
 			source: "derived",

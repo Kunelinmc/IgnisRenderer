@@ -10,12 +10,9 @@ import {
 	createSoftwareFrameView,
 	type SoftwareFrameView,
 } from "./SoftwareFrameView";
-import type { SoftwareTemporalRenderState } from "./SoftwareTemporalRenderState";
-import type { Matrix4 } from "../../maths/Matrix4";
 
 /** @internal Owns the Software backend's active frame transaction. */
 export class SoftwareFrameSession {
-	private _previousWorldMatrices = new Map<string, Matrix4>();
 	private _activeContext: FrameContext | null = null;
 	private _frame: SoftwareFrameView | null = null;
 	private _completedCoverage: RenderBackendCompletedFrameCoverage = "full-frame";
@@ -32,21 +29,8 @@ export class SoftwareFrameSession {
 		}
 		this._activeContext = context;
 		this._executor.beginCoordinatorFrame(context);
-		const resetHistory = context.incremental.temporalHistoryReset;
-		const temporalCamera = context.scene.temporalCamera;
-		const jitter = temporalCamera?.jitterCurrentPrev ?? [0, 0, 0, 0];
-		const temporal: SoftwareTemporalRenderState = {
-			currentJitter: [jitter[0], jitter[1]],
-			previousJitter: [jitter[2], jitter[3]],
-			previousViewProjection:
-				resetHistory ? null : (temporalCamera?.previousViewProjection ?? null),
-			currentViewProjection: context.scene.camera.viewProjectionMatrix,
-			previousWorldMatrices: resetHistory ? new Map() : this._previousWorldMatrices,
-			currentWorldMatrices: new Map(),
-		};
 		this._frame = createSoftwareFrameView(
 			context,
-			temporal,
 			this._surface.getSceneColorTarget(),
 		);
 		this._executor.bindFrame(this._frame);
@@ -66,11 +50,9 @@ export class SoftwareFrameSession {
 		this.requireActive(context, "endFrame");
 		const frame = this._requireFrame();
 		this._executor.endParticleFrame();
-		const temporalCommit = new Map(frame.temporal.currentWorldMatrices);
 
 		this._surface.present(frame, this._executor.outputColorDomain);
 		this._executor.commitFrame();
-		this._previousWorldMatrices = temporalCommit;
 		this._completedCoverage = this._canPreserveNonDirtyTiles(context)
 			? "dirty-tiles"
 			: "full-frame";
@@ -102,7 +84,6 @@ export class SoftwareFrameSession {
 	}
 
 	public reset(): void {
-		this._previousWorldMatrices.clear();
 		this._activeContext = null;
 		this._frame = null;
 		this._pendingResize = null;
@@ -115,11 +96,6 @@ export class SoftwareFrameSession {
 
 	public get completedCoverage(): RenderBackendCompletedFrameCoverage {
 		return this._completedCoverage;
-	}
-
-	/** @internal Returns the active temporal state for transaction tests. */
-	public getTemporalDebugState(): SoftwareTemporalRenderState | null {
-		return this._frame?.temporal ?? null;
 	}
 
 	public requireActive(
@@ -149,7 +125,6 @@ export class SoftwareFrameSession {
 			}
 			attachments.depthBuffer.fill(Infinity);
 			attachments.normalBuffer?.fill(0);
-			attachments.motionBuffer?.fill(0);
 		} else {
 			for (const region of frame.clipRegions) {
 				for (let y = region.minY; y < region.maxYExclusive; y++) {
@@ -168,13 +143,6 @@ export class SoftwareFrameSession {
 							attachments.normalBuffer[normalIndex] = 0;
 							attachments.normalBuffer[normalIndex + 1] = 0;
 							attachments.normalBuffer[normalIndex + 2] = 0;
-						}
-						if (attachments.motionBuffer) {
-							const motionIndex = pixel << 2;
-							attachments.motionBuffer[motionIndex] = 0;
-							attachments.motionBuffer[motionIndex + 1] = 0;
-							attachments.motionBuffer[motionIndex + 2] = 0;
-							attachments.motionBuffer[motionIndex + 3] = 0;
 						}
 					}
 				}
@@ -214,7 +182,6 @@ export class SoftwareFrameSession {
 	private _applyResize(size: RenderSurfaceSize): void {
 		this._surface.resize(size);
 		this._executor.invalidateFrameSized();
-		this._previousWorldMatrices.clear();
 	}
 
 	private _flushPendingResize(): void {

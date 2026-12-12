@@ -17,7 +17,6 @@ export class SoftwareSurfaceRuntime {
 	private _sceneColor: Float32Array | null = null;
 	private _depthBuffer: Float32Array | null = null;
 	private _normalBuffer: Float32Array | null = null;
-	private _motionBuffer: Float32Array | null = null;
 	private _sdrImageData: ImageData | null = null;
 	private _hdrImageData: ImageData | null = null;
 	private _hdrPixels: Float16Array | null = null;
@@ -57,7 +56,6 @@ export class SoftwareSurfaceRuntime {
 			this._sceneColor = new Float32Array(pixelCount * 4);
 			this._depthBuffer = new Float32Array(pixelCount);
 			this._normalBuffer = new Float32Array(pixelCount * 3);
-			this._motionBuffer = new Float32Array(pixelCount * 4);
 			this._sdrImageData = null;
 			this._hdrImageData = null;
 			this._hdrPixels = null;
@@ -68,7 +66,6 @@ export class SoftwareSurfaceRuntime {
 			pixels: this._pixels,
 			depthBuffer: this._depthBuffer,
 			normalBuffer: this._normalBuffer,
-			motionBuffer: this._motionBuffer,
 			width,
 			height,
 		};
@@ -202,7 +199,6 @@ export class SoftwareSurfaceRuntime {
 		this._sceneColor = null;
 		this._depthBuffer = null;
 		this._normalBuffer = null;
-		this._motionBuffer = null;
 		this._sdrImageData = null;
 		this._hdrImageData = null;
 		this._hdrPixels = null;

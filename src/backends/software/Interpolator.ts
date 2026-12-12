@@ -13,7 +13,6 @@ export interface SoftwareInterpolatedVertex {
 	z: number;
 	iz: number;
 	worldO: IVector3;
-	previousWorldO: IVector3;
 	normalO: IVector3;
 	tangentO: IVector4;
 	uO: number;
@@ -34,7 +33,6 @@ export interface SoftwareEdgeSample {
 	x: number;
 	iz: number;
 	worldO: IVector3;
-	previousWorldO: IVector3;
 	normalO: IVector3;
 	tangentO: IVector4;
 	uO: number;
@@ -99,9 +97,6 @@ export class SoftwareFragmentSpan {
 	public worldOx = 0;
 	public worldOy = 0;
 	public worldOz = 0;
-	public previousWorldOx = 0;
-	public previousWorldOy = 0;
-	public previousWorldOz = 0;
 	public normalOx = 0;
 	public normalOy = 0;
 	public normalOz = 0;
@@ -125,9 +120,6 @@ export class SoftwareFragmentSpan {
 	private _dWorldOx = 0;
 	private _dWorldOy = 0;
 	private _dWorldOz = 0;
-	private _dPreviousWorldOx = 0;
-	private _dPreviousWorldOy = 0;
-	private _dPreviousWorldOz = 0;
 	private _dNormalOx = 0;
 	private _dNormalOy = 0;
 	private _dNormalOz = 0;
@@ -157,12 +149,6 @@ export class SoftwareFragmentSpan {
 		this._dWorldOx = (right.worldO.x - left.worldO.x) * spanInv;
 		this._dWorldOy = (right.worldO.y - left.worldO.y) * spanInv;
 		this._dWorldOz = (right.worldO.z - left.worldO.z) * spanInv;
-		this._dPreviousWorldOx =
-			(right.previousWorldO.x - left.previousWorldO.x) * spanInv;
-		this._dPreviousWorldOy =
-			(right.previousWorldO.y - left.previousWorldO.y) * spanInv;
-		this._dPreviousWorldOz =
-			(right.previousWorldO.z - left.previousWorldO.z) * spanInv;
 		this._dNormalOx = (right.normalO.x - left.normalO.x) * spanInv;
 		this._dNormalOy = (right.normalO.y - left.normalO.y) * spanInv;
 		this._dNormalOz = (right.normalO.z - left.normalO.z) * spanInv;
@@ -185,12 +171,6 @@ export class SoftwareFragmentSpan {
 		this.worldOx = left.worldO.x + dx * this._dWorldOx;
 		this.worldOy = left.worldO.y + dx * this._dWorldOy;
 		this.worldOz = left.worldO.z + dx * this._dWorldOz;
-		this.previousWorldOx =
-			left.previousWorldO.x + dx * this._dPreviousWorldOx;
-		this.previousWorldOy =
-			left.previousWorldO.y + dx * this._dPreviousWorldOy;
-		this.previousWorldOz =
-			left.previousWorldO.z + dx * this._dPreviousWorldOz;
 		this.normalOx = left.normalO.x + dx * this._dNormalOx;
 		this.normalOy = left.normalO.y + dx * this._dNormalOy;
 		this.normalOz = left.normalO.z + dx * this._dNormalOz;
@@ -247,9 +227,6 @@ export class SoftwareFragmentSpan {
 		this.worldOx += this._dWorldOx;
 		this.worldOy += this._dWorldOy;
 		this.worldOz += this._dWorldOz;
-		this.previousWorldOx += this._dPreviousWorldOx;
-		this.previousWorldOy += this._dPreviousWorldOy;
-		this.previousWorldOz += this._dPreviousWorldOz;
 		this.normalOx += this._dNormalOx;
 		this.normalOy += this._dNormalOy;
 		this.normalOz += this._dNormalOz;
@@ -320,7 +297,6 @@ export class SoftwareTriangleInterpolator {
 		for (let i = 0; i < 3; i++) {
 			const p = pts[i];
 			const world = p.world ?? { x: 0, y: 0, z: 0 };
-			const previousWorld = p.previousWorld ?? world;
 			const normal = p.normal ?? face.normal ?? { x: 0, y: 0, z: 1 };
 			const tangent = p.tangent ?? { x: 0, y: 0, z: 0, w: 0 };
 			const iz = p.w;
@@ -333,9 +309,6 @@ export class SoftwareTriangleInterpolator {
 			v.worldO.x = world.x * iz;
 			v.worldO.y = world.y * iz;
 			v.worldO.z = world.z * iz;
-			v.previousWorldO.x = previousWorld.x * iz;
-			v.previousWorldO.y = previousWorld.y * iz;
-			v.previousWorldO.z = previousWorld.z * iz;
 			v.normalO.x = normal.x * iz;
 			v.normalO.y = normal.y * iz;
 			v.normalO.z = normal.z * iz;
@@ -393,7 +366,6 @@ function createInterpolatedVertex(): SoftwareInterpolatedVertex {
 		z: 0,
 		iz: 0,
 		worldO: { x: 0, y: 0, z: 0 },
-		previousWorldO: { x: 0, y: 0, z: 0 },
 		normalO: { x: 0, y: 0, z: 0 },
 		tangentO: { x: 0, y: 0, z: 0, w: 0 },
 		uO: 0,
@@ -413,7 +385,6 @@ function createEdgeSample(): SoftwareEdgeSample {
 		x: 0,
 		iz: 0,
 		worldO: { x: 0, y: 0, z: 0 },
-		previousWorldO: { x: 0, y: 0, z: 0 },
 		normalO: { x: 0, y: 0, z: 0 },
 		tangentO: { x: 0, y: 0, z: 0, w: 0 },
 		uO: 0,
@@ -441,12 +412,6 @@ function fillEdgeSample(
 	res.worldO.x = vA.worldO.x + (vB.worldO.x - vA.worldO.x) * t;
 	res.worldO.y = vA.worldO.y + (vB.worldO.y - vA.worldO.y) * t;
 	res.worldO.z = vA.worldO.z + (vB.worldO.z - vA.worldO.z) * t;
-	res.previousWorldO.x =
-		vA.previousWorldO.x + (vB.previousWorldO.x - vA.previousWorldO.x) * t;
-	res.previousWorldO.y =
-		vA.previousWorldO.y + (vB.previousWorldO.y - vA.previousWorldO.y) * t;
-	res.previousWorldO.z =
-		vA.previousWorldO.z + (vB.previousWorldO.z - vA.previousWorldO.z) * t;
 	res.normalO.x = vA.normalO.x + (vB.normalO.x - vA.normalO.x) * t;
 	res.normalO.y = vA.normalO.y + (vB.normalO.y - vA.normalO.y) * t;
 	res.normalO.z = vA.normalO.z + (vB.normalO.z - vA.normalO.z) * t;

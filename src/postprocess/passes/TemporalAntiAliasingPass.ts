@@ -1,6 +1,4 @@
 import { Logger } from "../../foundation/Logger";
-import type { Vec3Tuple } from "../../maths/Vector3";
-import type { FrameAttachments } from "../../pipeline/types";
 import type { FramePreparationRequirements } from "../../pipeline/FrameRequirements";
 import type { ICommandEncoder } from "../../backends/ICommandEncoder";
 import {
@@ -21,12 +19,7 @@ import type {
 	WebGLProgramCompiler,
 	WebGLFullscreenProgramSlot,
 } from "../../backends/webgl/WebGLProgramCompiler";
-import { clamp } from "../../maths/Common";
-import {
-	ceilDiv,
-	clampHistoryToNeighborhoodYCoCg,
-	reprojectHistoryUv,
-} from "../../maths/Misc";
+import { ceilDiv } from "../../maths/Misc";
 import { ShaderSource } from "../../shaders/ShaderSource";
 import {
 	PostProcessPass,
@@ -36,11 +29,8 @@ import {
 import type { PostProcessScheduleEntry } from "../ordering";
 import {
 	POST_PROCESS_COLOR_ATTACHMENT_WRITE,
-	POST_PROCESS_CPU_READ,
-	POST_PROCESS_CPU_WRITE,
 	POST_PROCESS_SAMPLED_READ,
 	POST_PROCESS_STORAGE_WRITE,
-	SOFTWARE_IN_PLACE_EXECUTION,
 	WEBGL_VERSIONED_EXECUTION,
 	WEBGPU_VERSIONED_EXECUTION,
 } from "../executionDeclarations";
@@ -125,12 +115,6 @@ export type ResolvedTAAOptions = Required<
 	>
 >;
 
-/** @internal Software context supplied to the built-in TAA implementation. */
-export interface SoftwareTAAContext {
-	readonly attachments: FrameAttachments;
-	readonly resources: PostProcessResourceAccessor<ArrayBufferView>;
-}
-
 /** @internal WebGPU context supplied to the built-in TAA implementation. */
 export interface WebGPUTAAContext {
 	readonly encoder: ICommandEncoder;
@@ -167,13 +151,6 @@ interface WebGLTAAProgram {
 		readonly sharpen: WebGLUniformLocation | null;
 		readonly historyValid: WebGLUniformLocation | null;
 	};
-}
-
-interface SampledColor {
-	r: number;
-	g: number;
-	b: number;
-	a: number;
 }
 
 interface WebGPUTAAResources {
@@ -293,194 +270,6 @@ export function createTAAKernelParams(
 		resolved.sharpen,
 		historyValid ? 1 : 0,
 	]);
-}
-
-/**
- * CPU implementation of the cross-backend temporal anti-aliasing pass.
- */
-/** @internal Software implementation for the built-in TAA pass. */
-export class SoftwareTemporalAntiAliasingImplementation
-	implements PostProcessPassImplementation<SoftwareTAAContext>
-{
-	public readonly id = "taa:software";
-	private _source: Float32Array | null = null;
-	public describeExecution(request: PostProcessPassResolveRequest<ResolvedTAAOptions>) {
-		return {
-			...SOFTWARE_IN_PLACE_EXECUTION,
-			gBuffer: [{ semantic: "motion", ...POST_PROCESS_CPU_READ }],
-			histories: TAA_HISTORY_DESCRIPTORS.map((descriptor) => ({
-				descriptor,
-				read: [POST_PROCESS_CPU_READ],
-				write: [POST_PROCESS_CPU_WRITE],
-			})),
-		} satisfies PostProcessExecutionDeclaration;
-	}
-
-	public execute(
-		request: PostProcessPassRequest,
-		context: SoftwareTAAContext | undefined
-	): PostProcessPassResult {
-		if (!context) {
-			return { ran: false };
-		}
-		const ran = this._runTAAKernel(request, context);
-		return ran ? { ran: true, updatedHistoryIds: ["taa", "motion"] } : { ran: false };
-	}
-
-	private _runTAAKernel(
-		request: PostProcessPassRequest,
-		context: SoftwareTAAContext
-	): boolean {
-		const { motionBuffer, width, height } = context.attachments;
-		const pixels = context.resources.color.input;
-		const historyRead = request.histories.taa?.read.resource as Float32Array | null;
-		const historyWrite = request.histories.taa?.write.resource as Float32Array | null;
-		const motionHistoryRead = request.histories.motion?.read
-			.resource as Float32Array | null;
-		const motionHistoryWrite = request.histories.motion?.write
-			.resource as Float32Array | null;
-		if (
-			!(pixels instanceof Float32Array) ||
-			!motionBuffer ||
-			!historyRead ||
-			!historyWrite ||
-			!motionHistoryRead ||
-			!motionHistoryWrite ||
-			width <= 0 ||
-			height <= 0
-		) {
-			return false;
-		}
-
-		const options = resolveTAAOptions(request.options as TAAOptions);
-		const historyValid = resolveTAAHistoryValid(request.histories);
-		if (!this._source || this._source.length !== pixels.length) {
-			this._source = new Float32Array(pixels.length);
-		}
-		const source = this._source;
-		source.set(pixels);
-		const invW = 1 / Math.max(1, width);
-		const invH = 1 / Math.max(1, height);
-
-		for (let y = 0; y < height; y++) {
-			for (let x = 0; x < width; x++) {
-				const pixelIndex = y * width + x;
-				const rgbaIndex = pixelIndex << 2;
-				const uv: [number, number] = [
-					(x + 0.5) * invW,
-					(y + 0.5) * invH,
-				];
-				const curr = samplePixel(source, width, height, x, y);
-				const motionIndex = pixelIndex << 2;
-				const motion: [number, number] = [
-					motionBuffer[motionIndex] ?? 0,
-					motionBuffer[motionIndex + 1] ?? 0,
-				];
-				const prevUv = reprojectHistoryUv(uv, motion);
-				const inside =
-					prevUv[0] >= 0 &&
-					prevUv[0] <= 1 &&
-					prevUv[1] >= 0 &&
-					prevUv[1] <= 1;
-
-				let blend = 0;
-				let history = curr;
-				if (historyValid && inside) {
-					const sampledHistory = sampleFloatTexture(
-						historyRead,
-						width,
-						height,
-						prevUv[0],
-						prevUv[1]
-					);
-					const neighborhood = collectNeighborhood(source, width, height, x, y);
-					const clampedHistory = clampHistoryToNeighborhoodYCoCg(
-						[sampledHistory.r, sampledHistory.g, sampledHistory.b],
-						neighborhood,
-						options.varianceClampGamma
-					);
-					history = {
-						r: clampedHistory[0],
-						g: clampedHistory[1],
-						b: clampedHistory[2],
-						a: sampledHistory.a,
-					};
-
-					const currDepth = minCrossDepth(motionBuffer, width, height, x, y);
-					const prevDepth = minCrossDepthUv(
-						motionHistoryRead,
-						width,
-						height,
-						prevUv[0],
-						prevUv[1]
-					);
-					const depthConfidence = computeDepthConfidence(
-						currDepth,
-						prevDepth,
-						options.disocclusionDepthThreshold
-					);
-					const previousMotion = sampleFloatTexture(
-						motionHistoryRead,
-						width,
-						height,
-						prevUv[0],
-						prevUv[1]
-					);
-					const forwardUv: [number, number] = [
-						prevUv[0] + previousMotion.r * 0.5,
-						prevUv[1] - previousMotion.g * 0.5,
-					];
-					const reprojectionErrorPx = Math.max(
-						Math.abs(forwardUv[0] - uv[0]) / invW,
-						Math.abs(forwardUv[1] - uv[1]) / invH
-					);
-					const reprojectionConfidence =
-						1 - smoothstep(0.75, 3, reprojectionErrorPx);
-					const currLuma = luma(curr);
-					const histLuma = luma(history);
-					const lumaDiff =
-						Math.abs(currLuma - histLuma) /
-						Math.max(Math.max(currLuma, histLuma), 1e-3);
-					const colorConfidence = 1 - smoothstep(0.12, 0.7, lumaDiff);
-					const historyConfidence = clamp(
-						depthConfidence * reprojectionConfidence * colorConfidence,
-						0,
-						1
-					);
-					const motionMag = Math.hypot(motion[0], motion[1]);
-					const adaptive = clamp(
-						options.historyWeight * Math.exp(-motionMag * options.motionFactor),
-						0,
-						0.96
-					);
-					blend = clamp(adaptive * historyConfidence, 0, 0.96);
-				}
-
-				const temporal = mixColor(curr, history, blend);
-				const blur = averageCross(source, width, height, x, y);
-				const sharpen = Math.max(options.sharpen, 0) * (1 - blend * 0.5);
-				const out = {
-					r: Math.max(0, temporal.r + (temporal.r - blur.r) * sharpen),
-					g: Math.max(0, temporal.g + (temporal.g - blur.g) * sharpen),
-					b: Math.max(0, temporal.b + (temporal.b - blur.b) * sharpen),
-					a: temporal.a,
-				};
-				pixels[rgbaIndex] = out.r;
-				pixels[rgbaIndex + 1] = out.g;
-				pixels[rgbaIndex + 2] = out.b;
-				pixels[rgbaIndex + 3] = clamp(out.a, 0, 1);
-				historyWrite[rgbaIndex] = temporal.r;
-				historyWrite[rgbaIndex + 1] = temporal.g;
-				historyWrite[rgbaIndex + 2] = temporal.b;
-				historyWrite[rgbaIndex + 3] = temporal.a;
-				motionHistoryWrite[rgbaIndex] = motionBuffer[motionIndex] ?? 0;
-				motionHistoryWrite[rgbaIndex + 1] = motionBuffer[motionIndex + 1] ?? 0;
-				motionHistoryWrite[rgbaIndex + 2] = motionBuffer[motionIndex + 2] ?? 0;
-				motionHistoryWrite[rgbaIndex + 3] = motionBuffer[motionIndex + 3] ?? 0;
-			}
-		}
-		return true;
-	}
 }
 
 /**
@@ -912,7 +701,6 @@ export class TemporalAntiAliasingPass extends PostProcessPass<
 				output: "scene-linear-hdr",
 			},
 			implementations: {
-				software: () => new SoftwareTemporalAntiAliasingImplementation(),
 				webgpu: () => new WebGPUTemporalAntiAliasingImplementation(),
 				webgl: () => new WebGLTemporalAntiAliasingImplementation(),
 			},
@@ -928,186 +716,4 @@ export class TemporalAntiAliasingPass extends PostProcessPass<
 	): FramePreparationRequirements {
 		return createTAAFrameRequirements(request.options);
 	}
-
-}
-
-function samplePixel(
-	pixels: Float32Array,
-	width: number,
-	height: number,
-	x: number,
-	y: number
-): SampledColor {
-	const sx = Math.max(0, Math.min(width - 1, x));
-	const sy = Math.max(0, Math.min(height - 1, y));
-	const index = (sy * width + sx) << 2;
-	return {
-		r: pixels[index],
-		g: pixels[index + 1],
-		b: pixels[index + 2],
-		a: pixels[index + 3],
-	};
-}
-
-function sampleFloatTexture(
-	data: Float32Array,
-	width: number,
-	height: number,
-	u: number,
-	v: number
-): SampledColor {
-	const x = clamp(u, 0, 1) * width - 0.5;
-	const y = clamp(v, 0, 1) * height - 0.5;
-	const x0 = Math.max(0, Math.min(width - 1, Math.floor(x)));
-	const y0 = Math.max(0, Math.min(height - 1, Math.floor(y)));
-	const x1 = Math.max(0, Math.min(width - 1, x0 + 1));
-	const y1 = Math.max(0, Math.min(height - 1, y0 + 1));
-	const tx = clamp(x - x0, 0, 1);
-	const ty = clamp(y - y0, 0, 1);
-	const c00 = sampleFloatPixel(data, width, x0, y0);
-	const c10 = sampleFloatPixel(data, width, x1, y0);
-	const c01 = sampleFloatPixel(data, width, x0, y1);
-	const c11 = sampleFloatPixel(data, width, x1, y1);
-	return mixColor(mixColor(c00, c10, tx), mixColor(c01, c11, tx), ty);
-}
-
-function sampleFloatPixel(
-	data: Float32Array,
-	width: number,
-	x: number,
-	y: number
-): SampledColor {
-	const index = (y * width + x) << 2;
-	return {
-		r: data[index] ?? 0,
-		g: data[index + 1] ?? 0,
-		b: data[index + 2] ?? 0,
-		a: data[index + 3] ?? 1,
-	};
-}
-
-function collectNeighborhood(
-	pixels: Float32Array,
-	width: number,
-	height: number,
-	x: number,
-	y: number
-): Vec3Tuple[] {
-	return [
-		sampleRgb(pixels, width, height, x, y),
-		sampleRgb(pixels, width, height, x - 1, y),
-		sampleRgb(pixels, width, height, x + 1, y),
-		sampleRgb(pixels, width, height, x, y - 1),
-		sampleRgb(pixels, width, height, x, y + 1),
-	];
-}
-
-function sampleRgb(
-	pixels: Float32Array,
-	width: number,
-	height: number,
-	x: number,
-	y: number
-): Vec3Tuple {
-	const c = samplePixel(pixels, width, height, x, y);
-	return [c.r, c.g, c.b];
-}
-
-function averageCross(
-	pixels: Float32Array,
-	width: number,
-	height: number,
-	x: number,
-	y: number
-): SampledColor {
-	const left = samplePixel(pixels, width, height, x - 1, y);
-	const right = samplePixel(pixels, width, height, x + 1, y);
-	const up = samplePixel(pixels, width, height, x, y - 1);
-	const down = samplePixel(pixels, width, height, x, y + 1);
-	return {
-		r: (left.r + right.r + up.r + down.r) * 0.25,
-		g: (left.g + right.g + up.g + down.g) * 0.25,
-		b: (left.b + right.b + up.b + down.b) * 0.25,
-		a: (left.a + right.a + up.a + down.a) * 0.25,
-	};
-}
-
-function minCrossDepth(
-	motionDepth: Float32Array,
-	width: number,
-	height: number,
-	x: number,
-	y: number
-): number {
-	let depth = sampleMotionDepth(motionDepth, width, height, x, y);
-	depth = minPositive(depth, sampleMotionDepth(motionDepth, width, height, x + 1, y));
-	depth = minPositive(depth, sampleMotionDepth(motionDepth, width, height, x - 1, y));
-	depth = minPositive(depth, sampleMotionDepth(motionDepth, width, height, x, y + 1));
-	depth = minPositive(depth, sampleMotionDepth(motionDepth, width, height, x, y - 1));
-	return depth;
-}
-
-function minCrossDepthUv(
-	motionDepth: Float32Array,
-	width: number,
-	height: number,
-	u: number,
-	v: number
-): number {
-	const x = Math.floor(clamp(u, 0, 1) * width);
-	const y = Math.floor(clamp(v, 0, 1) * height);
-	return minCrossDepth(motionDepth, width, height, x, y);
-}
-
-function sampleMotionDepth(
-	motionDepth: Float32Array,
-	width: number,
-	height: number,
-	x: number,
-	y: number
-): number {
-	const sx = Math.max(0, Math.min(width - 1, x));
-	const sy = Math.max(0, Math.min(height - 1, y));
-	return motionDepth[((sy * width + sx) << 2) + 2] ?? 0;
-}
-
-function minPositive(a: number, b: number): number {
-	if (a <= 0) return Math.max(0, b);
-	if (b <= 0) return Math.max(0, a);
-	return Math.min(a, b);
-}
-
-function computeDepthConfidence(
-	currentDepth: number,
-	previousDepth: number,
-	threshold: number
-): number {
-	if (!(currentDepth > 0) || !(previousDepth > 0)) {
-		return 0;
-	}
-	const relativeDiff =
-		Math.abs(currentDepth - previousDepth) /
-		Math.max(Math.max(currentDepth, previousDepth), 1e-4);
-	const safeThreshold = Math.max(threshold, 1e-4);
-	return 1 - smoothstep(safeThreshold * 0.5, safeThreshold * 2.5, relativeDiff);
-}
-
-function smoothstep(edge0: number, edge1: number, value: number): number {
-	const t = clamp((value - edge0) / Math.max(edge1 - edge0, 1e-6), 0, 1);
-	return t * t * (3 - 2 * t);
-}
-
-function luma(color: SampledColor): number {
-	return color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722;
-}
-
-function mixColor(a: SampledColor, b: SampledColor, t: number): SampledColor {
-	const s = clamp(t, 0, 1);
-	const inv = 1 - s;
-	return {
-		r: a.r * inv + b.r * s,
-		g: a.g * inv + b.g * s,
-		b: a.b * inv + b.b * s,
-		a: a.a * inv + b.a * s,
-	};
 }

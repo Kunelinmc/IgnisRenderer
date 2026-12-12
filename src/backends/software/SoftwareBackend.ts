@@ -234,11 +234,6 @@ export class SoftwareBackend implements IRenderBackend {
 		return this._executor?.getPostProcessDebugState() ?? null;
 	}
 
-	/** @internal Returns active Software temporal transaction state for tests. */
-	public getTemporalDebugState(): unknown {
-		return this._session?.getTemporalDebugState() ?? null;
-	}
-
 	/** @internal Renderer frame-coordination coverage report. */
 	public getCompletedFrameCoverage(): RenderBackendCompletedFrameCoverage {
 		return this._session?.completedCoverage ?? "full-frame";

@@ -13,8 +13,8 @@ session.
 
 Only one Software frame may be active. Resize requests received during a frame
 must be deferred until that frame commits or aborts. Restore must rebuild all
-Software execution services and reset temporal state without making the
-backend reusable by another renderer.
+Software execution services without making the backend reusable by another
+renderer.
 
 ## CPU Attachments
 
@@ -29,8 +29,9 @@ entries per pixel for presentation compatibility and diagnostics. Software
 passes must not use it as scene color. Custom Software post-process
 implementations must access authoritative color through
 `context.resources.color`. Depth must use one `Float32Array` entry per pixel.
-Normal and motion attachments, when present, must use three and four
-`Float32Array` entries per pixel respectively.
+Normal attachments, when present, must use three `Float32Array` entries per
+pixel. Software must not allocate a motion attachment or generate motion
+vectors.
 
 Frame attachment dimensions and storage lengths must be validated before any
 frame work mutates the attachments. Invalid input must fail with the
@@ -40,8 +41,8 @@ frame work mutates the attachments. Invalid input must fail with the
 
 The frame session must derive one immutable Software frame view from
 `FrameContext`. Camera, environment, feature, scene-work, shadow-plan,
-incremental-region, temporal, and attachment state must be resolved once and
-shared by Software passes.
+incremental-region, and attachment state must be resolved once and shared by
+Software passes.
 
 Post-process configuration changes must reconstruct scene-linear color before
 the in-place post-process chain executes. A frame must not clear the scene and
@@ -59,16 +60,14 @@ the complete attachment extent without consuming dirty regions. When any
 post-process pass is enabled, the scene must be reconstructed over the complete
 attachment extent before post-processing.
 
-Frame presentation must succeed before post-process histories, temporal
-camera state, previous world matrices, and completed incremental coverage are
-committed. Abort must discard all pending transaction state and must not
-advance those histories.
+Frame presentation must succeed before post-process histories and completed
+incremental coverage are committed. Abort must discard all pending transaction
+state and must not advance those histories.
 
 The frame session must track the color domain actually produced by completed
 passes. A skipped or failed pass must not advance the domain. Presentation must
 warn when that actual domain is incomplete and must copy the current color
-without completing missing conversions before frame histories and temporal
-state are committed.
+without completing missing conversions before frame histories are committed.
 
 ## Execution Services
 
@@ -84,8 +83,9 @@ modules. CPU lighting evaluation used by Software shader strategies belongs to
 `src/shaders/software/`.
 
 Software must execute the logical `PostProcessPlan` directly and must not
-construct a GPU Render Graph. Post-process, camera jitter, and previous
-transform state must participate in the same Software frame transaction.
+construct a GPU Render Graph. Post-process histories must participate in the
+Software frame transaction. Software does not apply sub-pixel camera jitter or
+track previous frame transforms.
 
 Software raster and material shader output must be normalized linear radiance.
 RGB radiance must not be multiplied by `255` or clamped to `1.0`. Physical
@@ -104,10 +104,11 @@ Face culling and back-face normal orientation must read `material.doubleSided`
 without caching a separate face flag. `ProjectedFace.frontFacing` must remain
 the projection-derived winding classification used to orient shading normals.
 
-Built-in SSAO, TAA, FXAA, and color-filter implementations must operate on
-float scene color. TAA history must preserve radiance above `1.0`. HDR color
-filter output may be limited by the requested `hdrHeadroom`, but must not be
-clamped to `1.0`.
+Built-in SSAO, FXAA, and color-filter implementations must operate on float
+scene color. HDR color filter output may be limited by the requested
+`hdrHeadroom`, but must not be clamped to `1.0`. The built-in TAA pass does
+not provide a Software implementation and must be skipped on Software as a
+missing implementation.
 
 ## Display Output
 
@@ -162,8 +163,7 @@ concrete raster passes, or implement pixel loops.
 The shadow runtime must separately own CPU targets, rasterization, and
 sampling. The reflection runtime must separately own plane selection, target
 storage, mirrored-view rendering, and main-surface compositing. Secondary
-reflection views must not mutate the application camera or commit main-view
-temporal history.
+reflection views must not mutate the application camera.
 
 Software shadow sampling must implement the shared PCF and PCSS quality
 presets. It must reconstruct each logical bilinear comparison tap from four

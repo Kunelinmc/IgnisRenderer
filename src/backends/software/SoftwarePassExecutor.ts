@@ -88,7 +88,7 @@ export class SoftwarePassExecutor {
 		return this._postProcessPlan;
 	}
 
-	/** Binds the derived Software view after temporal requirements are known. */
+	/** Binds the derived Software view for the active frame. */
 	public bindFrame(frame: SoftwareFrameView): SoftwarePassContext {
 		if (!this._sourceContext || !this._postProcessPlan) {
 			throw new Error("SoftwarePassExecutor.bindFrame() requires frame planning.");

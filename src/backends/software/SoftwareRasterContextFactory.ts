@@ -23,8 +23,6 @@ export function createSoftwareRasterizerContext(
 		height: overrides.height ?? frame.attachments.height,
 		depthBuffer: overrides.depthBuffer ?? frame.attachments.depthBuffer,
 		normalBuffer: includeFrameAttachments ? frame.attachments.normalBuffer : null,
-		motionBuffer: includeFrameAttachments ? frame.attachments.motionBuffer : null,
-		temporal: includeFrameAttachments ? frame.temporal : undefined,
 		camera: overrides.camera ?? {
 			position: frame.camera.position,
 			viewMatrix: frame.camera.viewMatrix,

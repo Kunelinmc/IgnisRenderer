@@ -18,7 +18,6 @@ import {
 } from "../../maths/types";
 import type { Texture } from "../../core/Texture";
 import type { SoftwareShadowRenderTarget } from "./SoftwareShadowContracts";
-import type { SoftwareTemporalRenderState } from "./SoftwareTemporalRenderState";
 import { SoftwareTriangleInterpolator } from "./Interpolator";
 import {
 	SoftwareMaterialRuntime,
@@ -80,10 +79,6 @@ export interface RasterizerContext {
 		maxY: number;
 	} | null;
 	normalBuffer?: Float32Array | null;
-	motionBuffer?: Float32Array | null;
-	temporal?: Pick<SoftwareTemporalRenderState, "currentJitter" | "previousJitter"> & {
-		previousViewProjection: Matrix4 | null;
-	};
 	camera: {
 		position: IVector3;
 		viewMatrix: Matrix4;
@@ -608,20 +603,6 @@ export class Rasterizer implements RasterizerLike {
 									context.normalBuffer[nIdx + 1] = nView.y / nLen;
 									context.normalBuffer[nIdx + 2] = nView.z / nLen;
 								}
-								if (context.motionBuffer) {
-									this._writeMotionDepth(
-										context,
-										bufIdx,
-										x,
-										y,
-										{
-											x: span.previousWorldOx * span.zCam,
-											y: span.previousWorldOy * span.zCam,
-											z: span.previousWorldOz * span.zCam,
-										},
-										shadedDepth
-									);
-								}
 							} else {
 								const alpha = clamp(program.getOpacity());
 								const invA = 1 - alpha;
@@ -641,45 +622,6 @@ export class Rasterizer implements RasterizerLike {
 		if (material.wireframe) {
 			this._drawWireframe(pts, face, pixels, context, isTransparent);
 		}
-	}
-
-	private _writeMotionDepth(
-		context: RasterizerContext,
-		pixelIndex: number,
-		x: number,
-		y: number,
-		previousWorld: IVector3,
-		depth: number
-	): void {
-		const motionBuffer = context.motionBuffer;
-		if (!motionBuffer) {
-			return;
-		}
-		const currentNdcX = ((x + 0.5) / Math.max(1, context.width)) * 2 - 1;
-		const currentNdcY = 1 - ((y + 0.5) / Math.max(1, context.height)) * 2;
-		let previousNdcX = currentNdcX;
-		let previousNdcY = currentNdcY;
-		if (context.temporal?.previousViewProjection) {
-			const previousClip = Matrix4.transformPoint(
-				context.temporal.previousViewProjection,
-				previousWorld
-			);
-			const previousW =
-				Math.abs(previousClip.w ?? 0) > RASTER_EPSILON ?
-					previousClip.w!
-				:	(previousClip.w ?? 0) >= 0 ?
-					RASTER_EPSILON
-				:	-RASTER_EPSILON;
-			previousNdcX =
-				previousClip.x / previousW + context.temporal.previousJitter[0];
-			previousNdcY =
-				previousClip.y / previousW + context.temporal.previousJitter[1];
-		}
-		const offset = pixelIndex << 2;
-		motionBuffer[offset] = currentNdcX - previousNdcX;
-		motionBuffer[offset + 1] = currentNdcY - previousNdcY;
-		motionBuffer[offset + 2] = depth;
-		motionBuffer[offset + 3] = 0;
 	}
 
 	private _drawWireframe(

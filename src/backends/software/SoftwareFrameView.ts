@@ -18,7 +18,6 @@ import type { Matrix4 } from "../../maths/Matrix4";
 import type { IVector3, SHCoefficients } from "../../maths/types";
 import type { DeformedGeometryMap } from "../../simulation/animation/types";
 import { ANIMATION_SOFTWARE_DEFORMED_GEOMETRY_KEY } from "../../simulation/animation/types";
-import type { SoftwareTemporalRenderState } from "./SoftwareTemporalRenderState";
 
 const DEFAULT_SOFTWARE_ENVIRONMENT: PreparedSceneEnvironment = {
 	backgroundEnabled: true,
@@ -38,7 +37,6 @@ export interface SoftwareFrameAttachments {
 	readonly pixels: Uint8ClampedArray;
 	readonly depthBuffer: Float32Array;
 	readonly normalBuffer: Float32Array | null;
-	readonly motionBuffer: Float32Array | null;
 	readonly width: number;
 	readonly height: number;
 }
@@ -88,7 +86,6 @@ export interface SoftwareFrameView {
 	readonly clipRegions: readonly SoftwareClipRegion[];
 	readonly incrementalPartial: boolean;
 	readonly temporalHistoryReset: boolean;
-	readonly temporal: SoftwareTemporalRenderState;
 	readonly animationDeformedGeometry: DeformedGeometryMap | undefined;
 }
 
@@ -101,7 +98,6 @@ export interface SoftwareParticleFrameState {
 /** @internal Builds the single normalized view consumed by Software passes. */
 export function createSoftwareFrameView(
 	context: FrameContext,
-	temporal: SoftwareTemporalRenderState,
 	sceneColor?: Float32Array,
 ): SoftwareFrameView {
 	const attachments = validateSoftwareFrameAttachments(context, sceneColor);
@@ -147,7 +143,6 @@ export function createSoftwareFrameView(
 		clipRegions: Object.freeze(resolveSoftwareClipRegions(context, attachments)),
 		incrementalPartial,
 		temporalHistoryReset: context.incremental.temporalHistoryReset,
-		temporal,
 		animationDeformedGeometry: context.transient.get(
 			ANIMATION_SOFTWARE_DEFORMED_GEOMETRY_KEY,
 		),
@@ -203,23 +198,11 @@ function validateSoftwareFrameAttachments(
 				`length ${pixelCount * 3}.`,
 		);
 	}
-	if (
-		attachments.motionBuffer !== null &&
-		attachments.motionBuffer !== undefined &&
-		(!(attachments.motionBuffer instanceof Float32Array) ||
-			attachments.motionBuffer.length !== pixelCount * 4)
-	) {
-		throw new Error(
-			`Software frame attachments invalid: motion must be a Float32Array with ` +
-				`length ${pixelCount * 4}.`,
-		);
-	}
 	return Object.freeze({
 		color,
 		pixels: attachments.pixels,
 		depthBuffer: attachments.depthBuffer,
 		normalBuffer: attachments.normalBuffer ?? null,
-		motionBuffer: attachments.motionBuffer ?? null,
 		width,
 		height,
 	});

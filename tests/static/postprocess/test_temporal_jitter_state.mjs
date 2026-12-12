@@ -32,8 +32,8 @@ function createRecordingBackend(options = {}) {
 	let failNextEndFrame = false;
 	const baseBackend = new SoftwareBackend();
 	return {
-		type: "software",
-		profile: baseBackend.profile,
+		type: "webgpu",
+		profile: { ...baseBackend.profile, id: "webgpu" },
 		extensions: baseBackend.extensions,
 		captured,
 		setFailNextEndFrame(value) {

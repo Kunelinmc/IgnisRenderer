@@ -92,33 +92,29 @@ async function testStrictLifecycleAndDeferredResize() {
 	assert.throws(() => backend.attach({}), /already attached/);
 }
 
-async function testAbortIsIdempotentAndRollsBackTemporalState() {
+async function testAbortIsIdempotentAndRecoversCleanly() {
 	const backend = createBackend();
 	await backend.initialize();
-	const first = createContext(backend, { taa: true });
+	const first = createContext(backend);
+	assert.equal(first.attachments.motionBuffer, undefined);
 	backend.beginFrame(first);
-	const firstState = backend.getTemporalDebugState();
 	await backend.abortFrame();
 	await backend.abortFrame();
 
-	const second = createContext(backend, { taa: true });
+	const second = createContext(backend);
 	backend.beginFrame(second);
-	const secondState = backend.getTemporalDebugState();
-	assert.deepEqual(secondState.jitter, firstState.jitter);
-	assert.equal(secondState.previousViewProjection, null);
 	await backend.abortFrame();
 }
 
-async function testCommitAndPresentationFailureDoNotAdvanceTemporalHistory() {
+async function testPresentationFailureDoesNotCommitFrame() {
 	const backend = createBackend();
 	await backend.initialize();
-	const committed = createContext(backend, { taa: true });
+	const committed = createContext(backend);
 	backend.beginFrame(committed);
 	backend.endFrame();
 
-	const beforeFailure = createContext(backend, { taa: true });
+	const beforeFailure = createContext(backend);
 	backend.beginFrame(beforeFailure);
-	const expectedHistory = backend.getTemporalDebugState().previousViewProjection;
 	const originalPresent = backend._surface.present;
 	backend._surface.present = () => {
 		throw new Error("present failed");
@@ -127,13 +123,10 @@ async function testCommitAndPresentationFailureDoNotAdvanceTemporalHistory() {
 	backend._surface.present = originalPresent;
 	await backend.abortFrame();
 
-	const afterFailure = createContext(backend, { taa: true });
+	const afterFailure = createContext(backend);
 	backend.beginFrame(afterFailure);
-	assert.equal(
-		backend.getTemporalDebugState().previousViewProjection,
-		expectedHistory
-	);
-	await backend.abortFrame();
+	backend.endFrame();
+	backend.destroy();
 }
 
 async function testRestoreReportsSuccessAndPreservesRuntimeOnFailure() {
@@ -164,15 +157,7 @@ async function testFrameViewValidatesAttachmentsAndNormalizesRegions() {
 		{ x: -1.25, y: 0.25, width: 2.5, height: 2.25 },
 		{ x: 8, y: 8, width: 1, height: 1 },
 	];
-	const temporal = {
-		currentJitter: [0, 0],
-		previousJitter: [0, 0],
-		previousViewProjection: null,
-		currentViewProjection: context.scene.camera.viewProjectionMatrix,
-		previousWorldMatrices: new Map(),
-		currentWorldMatrices: new Map(),
-	};
-	const frame = createSoftwareFrameView(context, temporal);
+	const frame = createSoftwareFrameView(context);
 	assert.deepEqual(frame.clipRegions, [
 		{ minX: 0, minY: 0, maxXExclusive: 2, maxYExclusive: 3 },
 	]);
@@ -183,19 +168,19 @@ async function testFrameViewValidatesAttachmentsAndNormalizesRegions() {
 	const malformed = createContext(backend);
 	malformed.attachments.pixels = new Uint8ClampedArray(3);
 	assert.throws(
-		() => createSoftwareFrameView(malformed, temporal),
+		() => createSoftwareFrameView(malformed),
 		/^Error: Software frame attachments invalid:/,
 	);
 	const invalidTypes = createContext(backend);
 	invalidTypes.attachments.pixels = new Uint8Array(4 * 4 * 4);
 	assert.throws(
-		() => createSoftwareFrameView(invalidTypes, temporal),
+		() => createSoftwareFrameView(invalidTypes),
 		/^Error: Software frame attachments invalid:/,
 	);
 	const invalidDepth = createContext(backend);
 	invalidDepth.attachments.depthBuffer = new Float64Array(4 * 4);
 	assert.throws(
-		() => createSoftwareFrameView(invalidDepth, temporal),
+		() => createSoftwareFrameView(invalidDepth),
 		/^Error: Software frame attachments invalid:/,
 	);
 	backend.destroy();
@@ -233,8 +218,8 @@ async function testAbortPreservesLastCompletedCoverage() {
 }
 
 await testStrictLifecycleAndDeferredResize();
-await testAbortIsIdempotentAndRollsBackTemporalState();
-await testCommitAndPresentationFailureDoNotAdvanceTemporalHistory();
+await testAbortIsIdempotentAndRecoversCleanly();
+await testPresentationFailureDoesNotCommitFrame();
 await testRestoreReportsSuccessAndPreservesRuntimeOnFailure();
 await testFrameViewValidatesAttachmentsAndNormalizesRegions();
 await testAbortPreservesLastCompletedCoverage();

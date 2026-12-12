@@ -61,18 +61,9 @@ export function resetSoftwareFrameServices(services: SoftwareFrameServices): voi
 export function createSoftwarePassContextForTesting(
 	context: FrameContext,
 ): SoftwarePassContext {
-	const temporal = {
-		currentJitter: [0, 0] as [number, number],
-		previousJitter: [0, 0] as [number, number],
-		previousViewProjection: null,
-		currentViewProjection: context.scene.camera.viewProjectionMatrix,
-		previousWorldMatrices: new Map(),
-		currentWorldMatrices: new Map(),
-	};
 	return {
 		frame: createSoftwareFrameView(
 			context,
-			temporal,
 			new Float32Array(context.attachments.width * context.attachments.height * 4),
 		),
 		services: createSoftwareFrameServices(),

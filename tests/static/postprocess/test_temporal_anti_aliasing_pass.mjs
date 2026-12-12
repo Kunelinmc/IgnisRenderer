@@ -153,19 +153,26 @@ function createGBuffer(context) {
 async function testTAADescriptorAndImplementationRoute() {
 	const pass = new TemporalAntiAliasingPass({ enabled: true });
 	assert.equal(pass.id, "taa");
-	const declaration = testImplementations.get(pass, "software").describeExecution({});
-	assert.deepEqual(declaration.gBuffer.map((entry) => entry.semantic), ["motion"]);
-	assert.deepEqual(
-		declaration.histories.map((history) => history.descriptor.id),
-		["taa", "motion"]
-	);
+	assert.equal(pass.supportsBackend("software"), false);
+	assert.equal(pass.supportsBackend("webgpu"), true);
+	assert.equal(pass.supportsBackend("webgl"), true);
+
+	for (const backend of ["webgpu", "webgl"]) {
+		const implementation = testImplementations.get(pass, backend);
+		const declaration = implementation.describeExecution({});
+		assert.deepEqual(
+			declaration.gBuffer.map((entry) => entry.semantic),
+			["motion"]
+		);
+		assert.deepEqual(
+			declaration.histories.map((history) => history.descriptor.id),
+			["taa", "motion"]
+		);
+		assert.equal(typeof implementation.execute, "function");
+	}
 	assert.deepEqual(pass.resolveFrameRequirements({ options: pass.normalizeOptions() }), {
 		cameraJitter: { sequence: "halton-2-3", scale: 1 },
 	});
-	assert.equal(
-		typeof testImplementations.get(pass, "software").execute,
-		"function"
-	);
 
 	const executor = createSoftwareExecutor();
 	const frameContext = createFrameContext();
@@ -176,15 +183,8 @@ async function testTAADescriptorAndImplementationRoute() {
 	await runtime.execute(frameContext);
 
 	assert.deepEqual(executor.fallbackCalls, []);
-	assert.deepEqual(
-		executor.created.map((handle) => handle.id),
-		["taa:read", "taa:write", "motion:read", "motion:write"]
-	);
+	assert.deepEqual(executor.created, []);
 	assert.equal(frameContext.sceneColor[0], 4);
-	assert.equal(
-		executor.created.find((handle) => handle.id === "taa:write").resource[0],
-		4,
-	);
 }
 
 function testTAAReprojection() {

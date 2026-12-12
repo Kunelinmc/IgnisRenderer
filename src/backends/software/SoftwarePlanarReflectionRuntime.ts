@@ -142,8 +142,6 @@ export class SoftwarePlanarReflectionRuntime {
 			},
 			width: buffer.width,
 			height: buffer.height,
-			temporalState: null,
-			trackTemporalHistory: false,
 		};
 
 		if (
