@@ -13,6 +13,12 @@ interface QuaternionLike {
 	w: number;
 }
 
+// Retained mutable references need continued checks. Parent checks last one graph update.
+const CHECK_TRS = 1;
+const CHECK_LOCAL_MATRIX = 2;
+const CHECK_WORLD_MATRIX = 4;
+const CHECK_PARENT = 8;
+
 export interface NodeParams {
 	idPrefix?: string;
 	name?: string;
@@ -27,11 +33,14 @@ export class Node {
 	public readonly id: string;
 	public parent: Node | null;
 	public children: Node[];
-	public position: Vector3;
-	public quaternion: Quaternion;
-	public scale: Vector3;
-	public localMatrix: Matrix4;
-	public worldMatrix: Matrix4;
+	private _position: Vector3;
+	private _quaternion: Quaternion;
+	private _scale: Vector3;
+	private _localMatrix: Matrix4;
+	private _worldMatrix: Matrix4;
+	private _transformChecks = 0;
+	// null means clean, a child selects one path, and this denotes multiple paths.
+	private _pendingTransformChild: Node | null = null;
 	private _scene: Scene | null;
 	private _name: string;
 	private _visible: boolean;
@@ -53,17 +62,83 @@ export class Node {
 		this._renderLayers = normalizeRenderLayerMask(params.renderLayers ?? 1);
 		this.parent = null;
 		this.children = [];
-		this.position = new Vector3();
-		this.position.copy(params.position ?? { x: 0, y: 0, z: 0 });
-		this.quaternion = createQuaternion(params.quaternion);
-		this.scale = new Vector3();
-		this.scale.copy(params.scale ?? { x: 1, y: 1, z: 1 });
-		this.localMatrix = Matrix4.identity();
-		this.worldMatrix = Matrix4.identity();
+		this._position = new Vector3().copy(params.position ?? { x: 0, y: 0, z: 0 });
+		this._quaternion = createQuaternion(params.quaternion);
+		this._scale = new Vector3().copy(params.scale ?? { x: 1, y: 1, z: 1 });
+		this._localMatrix = Matrix4.identity();
+		this._worldMatrix = Matrix4.identity();
 		this._scene = null;
 		this.updateLocalMatrix();
-		this.localMatrix.copyTo(this.worldMatrix);
+		this._localMatrix.copyTo(this._worldMatrix);
 		this._captureWorldTransform(false);
+	}
+
+	public get position(): Vector3 {
+		this._watchTransform(CHECK_TRS);
+		return this._position;
+	}
+
+	public set position(value: Vector3) {
+		this._position = value;
+		this._watchTransform(CHECK_TRS);
+	}
+
+	public get quaternion(): Quaternion {
+		this._watchTransform(CHECK_TRS);
+		return this._quaternion;
+	}
+
+	public set quaternion(value: Quaternion) {
+		this._quaternion = value;
+		this._watchTransform(CHECK_TRS);
+	}
+
+	public get scale(): Vector3 {
+		this._watchTransform(CHECK_TRS);
+		return this._scale;
+	}
+
+	public set scale(value: Vector3) {
+		this._scale = value;
+		this._watchTransform(CHECK_TRS);
+	}
+
+	public get localMatrix(): Matrix4 {
+		this._watchTransform(CHECK_LOCAL_MATRIX);
+		return this._localMatrix;
+	}
+
+	public set localMatrix(value: Matrix4) {
+		this._localMatrix = value;
+		this._watchTransform(CHECK_LOCAL_MATRIX);
+	}
+
+	public get worldMatrix(): Matrix4 {
+		this._watchTransform(CHECK_WORLD_MATRIX);
+		return this._worldMatrix;
+	}
+
+	public set worldMatrix(value: Matrix4) {
+		this._worldMatrix = value;
+		this._watchTransform(CHECK_WORLD_MATRIX);
+	}
+
+	private _watchTransform(mask: number): void {
+		if (this._transformChecks & mask) return;
+		this._transformChecks |= mask;
+		this._scheduleTransform();
+	}
+
+	private _scheduleTransform(): void {
+		let branch: Node = this;
+		while (branch.parent) {
+			const parent = branch.parent;
+			const pending = parent._pendingTransformChild;
+			if (pending === branch || pending === parent) return;
+			parent._pendingTransformChild = pending ? parent : branch;
+			if (pending) return;
+			branch = parent;
+		}
 	}
 
 	public get name(): string {
@@ -162,6 +237,9 @@ export class Node {
 		}
 		child.parent = this;
 		this.children.push(child);
+		// The same parent matrix may have changed while this subtree was detached.
+		child._transformChecks |= CHECK_PARENT;
+		child._scheduleTransform();
 		if (this._scene) {
 			this._scene.onNodeAttachedFromAPI(this, child);
 		}
@@ -172,6 +250,7 @@ export class Node {
 		const index = this.children.indexOf(child);
 		if (index === -1) return false;
 		this.children.splice(index, 1);
+		if (this._pendingTransformChild === child) this._pendingTransformChild = null;
 		child.parent = null;
 		if (this._scene) {
 			this._scene.onNodeDetachedFromAPI(this, child);
@@ -199,9 +278,9 @@ export class Node {
 	public setPosition(position: IVector3): this;
 	public setPosition(xOrVector: number | IVector3, y?: number, z?: number): this {
 		if (typeof xOrVector === "number") {
-			this.position.set(xOrVector, y ?? 0, z ?? 0);
+			this._position.set(xOrVector, y ?? 0, z ?? 0);
 		} else {
-			this.position.copy(xOrVector);
+			this._position.copy(xOrVector);
 		}
 		this.updateLocalMatrix();
 		return this;
@@ -221,9 +300,9 @@ export class Node {
 	public setRotation(quaternion: Quaternion): this;
 	public setRotation(xOrQuat: number | Quaternion, y?: number, z?: number, w?: number): this {
 		if (xOrQuat instanceof Quaternion) {
-			this.quaternion.copy(xOrQuat).normalize();
+			this._quaternion.copy(xOrQuat).normalize();
 		} else if (typeof xOrQuat === "number") {
-			this.quaternion.set(xOrQuat, y ?? 0, z ?? 0, w ?? 1).normalize();
+			this._quaternion.set(xOrQuat, y ?? 0, z ?? 0, w ?? 1).normalize();
 		}
 		this.updateLocalMatrix();
 		return this;
@@ -242,33 +321,32 @@ export class Node {
 	public setScale(scale: IVector3): this;
 	public setScale(xOrVector: number | IVector3, y?: number, z?: number): this {
 		if (typeof xOrVector === "number") {
-			this.scale.set(xOrVector, y ?? 0, z ?? 0);
+			this._scale.set(xOrVector, y ?? 0, z ?? 0);
 		} else {
-			this.scale.copy(xOrVector);
+			this._scale.copy(xOrVector);
 		}
 		this.updateLocalMatrix();
 		return this;
 	}
 
 	public setRotationFromEuler(x: number, y: number, z: number): this {
-		this.quaternion = Quaternion.fromEuler(x, y, z).normalize();
+		this._quaternion = Quaternion.fromEuler(x, y, z).normalize();
 		this.updateLocalMatrix();
 		return this;
 	}
 
 	public rotateByQuaternion(q: Quaternion): this {
-		this.quaternion = Quaternion.multiply(q, this.quaternion).normalize();
+		this._quaternion = Quaternion.multiply(q, this._quaternion).normalize();
 		this.updateLocalMatrix();
 		return this;
 	}
 
-	/** Resolves direct transform edits, reusing an unchanged derived local matrix. */
-	public updateLocalMatrix(): void {
-		const position = this.position;
-		const quaternion = this.quaternion;
-		const scale = this.scale;
+	private _inputsMatch(): boolean {
+		const position = this._position;
+		const quaternion = this._quaternion;
+		const scale = this._scale;
 		const input = this._transformInputSnapshot;
-		const inputsMatch =
+		return (
 			Object.is(input[0], position.x) &&
 			Object.is(input[1], position.y) &&
 			Object.is(input[2], position.z) &&
@@ -278,13 +356,24 @@ export class Node {
 			Object.is(input[6], quaternion.w) &&
 			Object.is(input[7], scale.x) &&
 			Object.is(input[8], scale.y) &&
-			Object.is(input[9], scale.z);
-		if (inputsMatch && matrixMatchesSnapshot(this.localMatrix, this._localTransformSnapshot)) {
+			Object.is(input[9], scale.z)
+		);
+	}
+
+	/** Resolves direct transform edits, reusing an unchanged derived local matrix. */
+	public updateLocalMatrix(): void {
+		const inputsMatch = this._inputsMatch();
+		if (inputsMatch && matrixMatchesSnapshot(this._localMatrix, this._localTransformSnapshot)) {
 			return;
 		}
 
-		Matrix4.compose(position, quaternion, scale, this.localMatrix);
+		const position = this._position;
+		const quaternion = this._quaternion;
+		const scale = this._scale;
+		const input = this._transformInputSnapshot;
+		Matrix4.compose(position, quaternion, scale, this._localMatrix);
 		this._worldTransformUpdatePending = true;
+		this._scheduleTransform();
 		input[0] = position.x;
 		input[1] = position.y;
 		input[2] = position.z;
@@ -295,7 +384,7 @@ export class Node {
 		input[7] = scale.x;
 		input[8] = scale.y;
 		input[9] = scale.z;
-		const matrixChanged = this._captureTransform(this.localMatrix, this._localTransformSnapshot);
+		const matrixChanged = this._captureTransform(this._localMatrix, this._localTransformSnapshot);
 		// Different TRS inputs can resolve to the same matrix, especially at zero scale.
 		if (!inputsMatch || matrixChanged) {
 			this._localTransformRevision++;
@@ -310,45 +399,101 @@ export class Node {
 	 * @param changedNodes Optional accumulator for resolved local or world changes.
 	 */
 	public updateWorldMatrix(parentWorldMatrix?: Matrix4, changedNodes?: Node[]): void {
-		this.updateLocalMatrix();
+		// Direct calls can temporarily use a different parent or change its mutable input.
+		if (this.parent) this._watchTransform(CHECK_PARENT);
+		this._syncWorldMatrix(parentWorldMatrix ?? null, changedNodes);
+	}
+
+	private _syncWorldMatrix(parent: Matrix4 | null, changedNodes?: Node[]): void {
+		const customLocal = this.updateLocalMatrix !== Node.prototype.updateLocalMatrix;
+		if (
+			customLocal || this._worldTransformUpdatePending ||
+			(this._transformChecks & CHECK_LOCAL_MATRIX) ||
+			((this._transformChecks & CHECK_TRS) && !this._inputsMatch())
+		) {
+			this.updateLocalMatrix();
+		}
 		const localChanged = this._localTransformChangePending;
 		this._localTransformChangePending = false;
 		// Overrides can derive matrices from inputs that the base snapshots do not track.
-		const needsWorldUpdate = this._worldTransformUpdatePending ||
-			this.updateLocalMatrix !== Node.prototype.updateLocalMatrix;
+		const needsWorldUpdate = this._worldTransformUpdatePending || customLocal;
 		this._worldTransformUpdatePending = false;
 
-		const parent = parentWorldMatrix ?? null;
 		let worldChanged = false;
 		// Matrices are mutable, so identity alone cannot validate either input or output.
-		if (
+		const writeWorld =
 			needsWorldUpdate ||
 			parent !== this._parentWorldMatrix ||
-			parent?.elements === this.worldMatrix.elements ||
+			parent?.elements === this._worldMatrix.elements ||
 			(parent && !matrixMatchesSnapshot(parent, this._parentTransformSnapshot)) ||
-			!matrixMatchesSnapshot(this.worldMatrix, this._worldTransformSnapshot)
-		) {
+			(!!(this._transformChecks & CHECK_WORLD_MATRIX) &&
+				!matrixMatchesSnapshot(this._worldMatrix, this._worldTransformSnapshot));
+		if (writeWorld) {
 			if (parent) {
 				// Preserve the input before output writes can mutate shared parent rows.
 				this._captureTransform(parent, this._parentTransformSnapshot);
-				Matrix4.multiply(parent, this.localMatrix, this.worldMatrix);
+				Matrix4.multiply(parent, this._localMatrix, this._worldMatrix);
 			} else {
-				this.localMatrix.copyTo(this.worldMatrix);
+				this._localMatrix.copyTo(this._worldMatrix);
 			}
 			this._parentWorldMatrix = parent;
 			worldChanged = this._captureWorldTransform(true);
 		}
 		if (localChanged || worldChanged) changedNodes?.push(this);
 
-		// Descendants can have direct component edits even when this node is unchanged.
-		for (const child of this.children) {
-			child.updateWorldMatrix(this.worldMatrix, changedNodes);
+		const pending = this._pendingTransformChild;
+		if (!pending && (!writeWorld || this.children.length === 0)) return;
+		this._pendingTransformChild = null;
+		try {
+			if (!writeWorld && pending && pending !== this) {
+				this._syncChild(pending, false, changedNodes);
+			} else {
+				for (const child of this.children) {
+					this._syncChild(child, writeWorld, changedNodes);
+				}
+			}
+		} catch (error) {
+			// A failed child may have left later siblings on the previous parent transform.
+			this._worldTransformUpdatePending = true;
+			this._scheduleTransform();
+			throw error;
 		}
+	}
+
+	private _syncChild(child: Node, parentWritten: boolean, changedNodes?: Node[]): void {
+		const customWorld = child.updateWorldMatrix !== Node.prototype.updateWorldMatrix;
+		const customLocal = child.updateLocalMatrix !== Node.prototype.updateLocalMatrix;
+		if (customWorld) {
+			child.updateWorldMatrix(this.worldMatrix, changedNodes);
+		} else if (
+			parentWritten || customLocal || child._pendingTransformChild ||
+			child._worldTransformUpdatePending || child._parentWorldMatrix !== this._worldMatrix ||
+			(child._transformChecks && child._requiresTransformCheck())
+		) {
+			child._transformChecks &= ~CHECK_PARENT;
+			child._syncWorldMatrix(this._worldMatrix, changedNodes);
+		}
+		// Retain only paths that may change without a setter or hierarchy notification.
+		if ((customWorld || customLocal || child._transformChecks || child._pendingTransformChild) &&
+			child.parent === this) {
+			const pending = this._pendingTransformChild;
+			this._pendingTransformChild = pending && pending !== child ? this : child;
+		}
+	}
+
+	private _requiresTransformCheck(): boolean {
+		const mask = this._transformChecks;
+		if (mask & CHECK_PARENT) return true;
+		if ((mask & CHECK_TRS) && !this._inputsMatch()) return true;
+		if ((mask & CHECK_LOCAL_MATRIX) &&
+			!matrixMatchesSnapshot(this._localMatrix, this._localTransformSnapshot)) return true;
+		return !!(mask & CHECK_WORLD_MATRIX) &&
+			!matrixMatchesSnapshot(this._worldMatrix, this._worldTransformSnapshot);
 	}
 
 	private _captureWorldTransform(increment: boolean): boolean {
 		const changed = this._captureTransform(
-			this.worldMatrix,
+			this._worldMatrix,
 			this._worldTransformSnapshot,
 		);
 		if (changed && increment) {
@@ -373,7 +518,7 @@ export class Node {
 	}
 
 	public getWorldPosition(out?: IVector3): IVector3 {
-		const transformed = Matrix4.transformPoint(this.worldMatrix, {
+		const transformed = Matrix4.transformPoint(this._worldMatrix, {
 			x: 0,
 			y: 0,
 			z: 0,
@@ -408,7 +553,7 @@ export class Node {
 
 		const target = out ?? createBoundingBox();
 		if (minX === Infinity) {
-			const elements = this.worldMatrix.elements;
+			const elements = this._worldMatrix.elements;
 			const x = elements[0][3];
 			const y = elements[1][3];
 			const z = elements[2][3];
@@ -431,7 +576,7 @@ export class Node {
 	}
 
 	public getWorldDirection(localDirection: IVector3, out?: IVector3): IVector3 {
-		const transformed = Matrix4.transformDirection(this.worldMatrix, localDirection);
+		const transformed = Matrix4.transformDirection(this._worldMatrix, localDirection);
 		const length = Math.hypot(transformed.x, transformed.y, transformed.z) || 1;
 		const target = out ?? { x: 0, y: 0, z: 0 };
 		target.x = transformed.x / length;
@@ -470,11 +615,12 @@ export class Node {
 		target.name = this.name;
 		target.visible = this.visible;
 		target.renderLayers = this.renderLayers;
-		target.position.copy(this.position);
-		target.quaternion = createQuaternion(this.quaternion);
-		target.scale.copy(this.scale);
-		this.localMatrix.copyTo(target.localMatrix);
-		this.worldMatrix.copyTo(target.worldMatrix);
+		target._position.copy(this._position);
+		target._quaternion = createQuaternion(this._quaternion);
+		target._scale.copy(this._scale);
+		this._localMatrix.copyTo(target._localMatrix);
+		this._worldMatrix.copyTo(target._worldMatrix);
+		target._worldTransformUpdatePending = true;
 	}
 
 	protected getOwnWorldBoundingBox(_out?: BoundingBox): BoundingBox | null {

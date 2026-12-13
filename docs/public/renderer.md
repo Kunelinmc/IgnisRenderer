@@ -87,6 +87,13 @@ Changes to the active scene normally make a future frame eligible for
 rendering. Call `requestRender()` after application state changes that are not
 represented by the scene, camera, textures, or other renderer-managed objects.
 
+For static hierarchies, initialize transforms with the `Node` constructor or
+use `setPosition()`, `setRotation()` and `setScale()`. The engine can skip
+unchanged branches during world-matrix synchronization. Direct edits such as
+`node.position.x = 5` still work. Reading or replacing a mutable transform
+object keeps that data eligible for checks because a retained reference can
+change later. Synchronization does not itself schedule an on-demand frame.
+
 #### Rendering frames
 
 Choose one frame scheduling style:

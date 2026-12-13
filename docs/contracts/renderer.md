@@ -408,9 +408,15 @@ This document defines the lifecycle, scheduling, warmup, incremental rendering, 
 - `Node.updateLocalMatrix()` must observe direct component edits and replacement
   of `position`, `quaternion`, and `scale`. It should reuse the resolved local
   matrix when those values and the matrix contents remain unchanged.
-- `Node.updateWorldMatrix(parentWorldMatrix?, changedNodes?)` must continue
-  visiting descendants even when the current node is unchanged, so direct edits
-  below an unchanged ancestor are observed during the same traversal.
+- `Node.updateWorldMatrix(parentWorldMatrix?, changedNodes?)` should skip
+  synchronized subtrees when their parent input is unchanged and no descendant
+  needs evaluation. Direct edits below unchanged ancestors must still resolve
+  in the same synchronization, including edits through retained references.
+  Externally mutable inputs and derived matrices must remain verifiable.
+- Changing a parent's resolved world transform must propagate to its descendants.
+  Attaching or moving a subtree must schedule it under the new parent. A
+  standalone evaluation of an attached node must not prevent the next scene
+  synchronization from restoring its parent-relative transform.
 - World-matrix evaluation should be skipped when the resolved local transform,
   supplied parent-matrix contents, and resolved world-matrix contents are
   unchanged. Parent-matrix identity alone must not determine reuse; in-place
@@ -443,6 +449,9 @@ This document defines the lifecycle, scheduling, warmup, incremental rendering, 
 - Subclasses that override `updateLocalMatrix()` must retain their custom local
   transform behavior. World evaluation must not assume that the base class's
   transform inputs describe an override's complete state.
+- Skipping a branch must not suppress a descendant's custom
+  `updateWorldMatrix()` implementation. If a descendant throws during an
+  update, retrying synchronization must still reach unprocessed siblings.
 
 ### Incremental rendering
 

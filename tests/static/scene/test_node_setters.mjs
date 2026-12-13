@@ -94,6 +94,153 @@ function testUnchangedTransformsSkipMatrixWork() {
 	assert.deepEqual(changed, []);
 }
 
+function testUnchangedSubtreesSkipTraversal() {
+	const root = new Node();
+	const branch = root.addChild(new Node());
+	const leaf = branch.addChild(new Node());
+	const sibling = root.addChild(new Node());
+	const other = sibling.addChild(new Node());
+	let visits = 0;
+	const children = sibling.children;
+	Object.defineProperty(sibling, "children", {
+		get() {
+			visits++;
+			return children;
+		},
+	});
+
+	root.updateWorldMatrix();
+	assert.ok(visits > 0);
+	visits = 0;
+	root.updateWorldMatrix();
+	leaf.setPosition(2, 0, 0);
+	const changed = [];
+	root.updateWorldMatrix(undefined, changed);
+	assert.deepEqual(changed, [leaf]);
+	assert.equal(leaf.getWorldPosition().x, 2);
+	assert.equal(visits, 0, "a clean sibling subtree must not be traversed");
+
+	root.setPosition(10, 0, 0);
+	root.updateWorldMatrix();
+	assert.equal(other.getWorldPosition().x, 10);
+	assert.equal(leaf.getWorldPosition().x, 12);
+	assert.ok(visits > 0, "parent motion must reach both branches");
+	visits = 0;
+	root.updateWorldMatrix();
+	assert.equal(visits, 0);
+}
+
+function testRetainedReferencesBelowCleanAncestors() {
+	const root = new Node({ position: { x: 10, y: 0, z: 0 } });
+	const parent = root.addChild(new Node());
+	const child = parent.addChild(new Node());
+	const position = child.position;
+	const localRow = child.localMatrix.elements[0];
+	const worldRow = child.worldMatrix.elements[0];
+	root.updateWorldMatrix();
+	root.updateWorldMatrix();
+	position.x = 2;
+	root.updateWorldMatrix();
+	assert.equal(worldRow[3], 12);
+	const revision = child.worldTransformRevision;
+	root.updateWorldMatrix();
+	localRow[3] = 80;
+	worldRow[3] = 90;
+	const changed = [];
+	root.updateWorldMatrix(undefined, changed);
+	assert.equal(localRow[3], 2);
+	assert.equal(worldRow[3], 12);
+	assert.equal(child.worldTransformRevision, revision);
+	assert.deepEqual(changed, []);
+
+	const shared = new Vector3(3, 0, 0);
+	child.position = shared;
+	const sibling = root.addChild(new Node());
+	sibling.position = shared;
+	root.updateWorldMatrix();
+	root.updateWorldMatrix();
+	shared.x = 5;
+	root.updateWorldMatrix(undefined, changed);
+	assert.deepEqual(changed, [child, sibling]);
+	assert.equal(child.getWorldPosition().x, 15);
+	assert.equal(sibling.getWorldPosition().x, 15);
+}
+
+function testStandaloneAndCustomUpdatesInsideSubtrees() {
+	class OffsetNode extends Node {
+		offset = 0;
+		updateLocalMatrix() {
+			super.updateLocalMatrix();
+			this.localMatrix.elements[1][3] = this.offset ?? 0;
+		}
+	}
+	const root = new Node({ position: { x: 5, y: 0, z: 0 } });
+	const parent = root.addChild(new Node());
+	const custom = parent.addChild(new OffsetNode());
+	const plain = parent.addChild(new Node());
+	root.updateWorldMatrix();
+	root.updateWorldMatrix();
+	plain.updateWorldMatrix();
+	assert.equal(plain.getWorldPosition().x, 0);
+	custom.offset = 3;
+	const changed = [];
+	root.updateWorldMatrix(undefined, changed);
+	assert.equal(plain.getWorldPosition().x, 5);
+	assert.equal(custom.getWorldPosition().y, 3);
+	assert.deepEqual(changed, [custom, plain]);
+}
+
+function testCustomWorldUpdateBelowCleanAncestors() {
+	class Follower extends Node {
+		distance = 0;
+		updateWorldMatrix(parent, changed) {
+			this.setPosition(this.distance, 0, 0);
+			super.updateWorldMatrix(parent, changed);
+		}
+	}
+	const root = new Node({ position: { x: 1, y: 0, z: 0 } });
+	const group = root.addChild(new Node());
+	const follower = group.addChild(new Follower());
+	const leaf = follower.addChild(new Node());
+	root.updateWorldMatrix();
+	root.updateWorldMatrix();
+	follower.distance = 5;
+	const changed = [];
+	root.updateWorldMatrix(undefined, changed);
+	assert.equal(leaf.getWorldPosition().x, 6);
+	assert.deepEqual(changed, [follower, leaf]);
+}
+
+function testTemporaryParentEditAndRetry() {
+	const root = new Node({ position: { x: 3, y: 0, z: 0 } });
+	const parent = root.addChild(new Node());
+	const child = parent.addChild(new Node({ position: { x: 4, y: 0, z: 0 } }));
+	root.updateWorldMatrix();
+	const matrix = parent.worldMatrix;
+	root.updateWorldMatrix();
+	matrix.elements[0][3] = 90;
+	child.updateWorldMatrix(matrix);
+	matrix.elements[0][3] = 3;
+	root.updateWorldMatrix();
+	assert.equal(child.getWorldPosition().x, 7, "a temporary parent edit must not persist");
+
+	class Interrupt extends Node {
+		updateLocalMatrix() {
+			if (this.fail) throw new Error("interrupted transform");
+			super.updateLocalMatrix();
+		}
+	}
+	const interrupt = parent.addChild(new Interrupt());
+	const last = parent.addChild(new Node());
+	root.updateWorldMatrix();
+	root.setPosition(8, 0, 0);
+	interrupt.fail = true;
+	assert.throws(() => root.updateWorldMatrix(), /interrupted transform/);
+	interrupt.fail = false;
+	root.updateWorldMatrix();
+	assert.equal(last.getWorldPosition().x, 8, "retry must reach the unvisited sibling");
+}
+
 function testDirectEditsBelowCleanAncestors() {
 	const root = new Node({ position: { x: 10, y: 0, z: 0 } });
 	const child = root.addChild(new Node({ position: { x: 2, y: 0, z: 0 } }));
@@ -206,6 +353,18 @@ function testReparentingAndDetachedClone() {
 	second.removeChild(child);
 	child.updateWorldMatrix();
 	assert.equal(grandchild.worldMatrix.elements[0][3], 3);
+
+	// The parent can move while detached and still retain the same matrix object.
+	const branch = new Node({ position: { x: 2, y: 0, z: 0 } });
+	const descendant = branch.addChild(new Node());
+	first.addChild(branch);
+	first.updateWorldMatrix();
+	first.removeChild(branch);
+	first.setPosition(30, 0, 0);
+	first.updateWorldMatrix();
+	first.addChild(branch);
+	first.updateWorldMatrix();
+	assert.equal(descendant.getWorldPosition().x, 32);
 }
 
 function testParentMatrixAliasingWorldOutput() {
@@ -296,6 +455,11 @@ function testSignedZeroOutputRestoration() {
 
 testNodeSetters();
 testUnchangedTransformsSkipMatrixWork();
+testUnchangedSubtreesSkipTraversal();
+testRetainedReferencesBelowCleanAncestors();
+testStandaloneAndCustomUpdatesInsideSubtrees();
+testCustomWorldUpdateBelowCleanAncestors();
+testTemporaryParentEditAndRetry();
 testDirectEditsBelowCleanAncestors();
 testParentChangesReuseLocalMatrices();
 testEveryTransformComponentRemainsObservable();

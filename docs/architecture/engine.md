@@ -73,6 +73,12 @@ listeners, so directly evaluating a node does not discard pending projection
 work. Scene-derived ECS components expose stable read-only views while the
 underlying scene nodes remain the authoring boundary.
 
+Nodes track which branches need transform synchronization. A changed world
+transform propagates down the tree, while local edits and hierarchy changes
+flag the path back to the root. Mutable references handed to callers can
+change between updates, so those paths retain snapshot checks. This tracking
+is separate from the scene journal and frame scheduling.
+
 ## Backend Ownership
 
 The engine supports Software, WebGPU, and WebGL backend families. They share
